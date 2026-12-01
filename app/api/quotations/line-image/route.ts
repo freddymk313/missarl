@@ -1,10 +1,12 @@
 // ============================================================================
 // API Route: GET & POST /api/quotations/line-image
-// In-memory blob upload/retrieval for optional quotation line brand/product images.
+// Persistent Vercel Blob upload for quotation line brand/product images,
+// with legacy GET fallback for any in-memory entries from prior sessions.
 // ============================================================================
 
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { put } from "@vercel/blob";
 import { getCurrentSession } from "@/lib/auth";
 import { permissions } from "@/lib/permissions";
 import { getQuotationById, checkQuotationEligibility } from "@/lib/db/quotations";
@@ -13,8 +15,8 @@ import {
   MAX_QUOTATION_IMAGE_BYTES,
   QUOTATION_IMAGE_PATH_PREFIX,
   detectImageFormatFromBytes,
+  getBlobReadWriteToken,
   getMockBlob,
-  putMockBlob,
   type AllowedQuotationImageMimeType,
 } from "@/lib/blob";
 
@@ -167,16 +169,50 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 9. Store in in-memory Map blob stub with unique pathname
+  // 9. Verify Vercel Blob storage token (server-side only)
+  const blobToken = getBlobReadWriteToken();
+  if (!blobToken) {
+    console.error("[Blob Upload] BLOB_READ_WRITE_TOKEN is not configured.");
+    return NextResponse.json(
+      { error: "Stockage Vercel Blob non configuré (BLOB_READ_WRITE_TOKEN manquant)." },
+      { status: 500 }
+    );
+  }
+
+  // 10. Upload validated image bytes to persistent Vercel Blob storage
   const extension = detectedMime === "image/png" ? "png" : "jpg";
   const pathname = `${QUOTATION_IMAGE_PATH_PREFIX}${crypto.randomUUID()}.${extension}`;
-  const blob = putMockBlob(pathname, bytes, detectedMime);
+
+  let blobUrl: string;
+  let blobPathname: string;
+  try {
+    const blob = await put(pathname, Buffer.from(bytes), {
+      access: "public",
+      contentType: detectedMime,
+      token: blobToken,
+      addRandomSuffix: false,
+    });
+    if (!blob?.url || !blob.url.startsWith("https://")) {
+      throw new Error("Invalid URL returned by Vercel Blob.");
+    }
+    blobUrl = blob.url;
+    blobPathname = blob.pathname || pathname;
+  } catch (err) {
+    console.error(
+      "[Blob Upload] Vercel Blob upload failed:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
+    return NextResponse.json(
+      { error: "Échec du téléversement de l'image vers le stockage persistant." },
+      { status: 502 }
+    );
+  }
 
   return NextResponse.json(
     {
-      url: blob.url,
-      pathname: blob.pathname,
-      contentType: blob.contentType,
+      url: blobUrl,
+      pathname: blobPathname,
+      contentType: detectedMime,
       size: bytes.byteLength,
     },
     { status: 200 }
