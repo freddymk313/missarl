@@ -436,7 +436,7 @@ export function OrdersManager({
       </div>
 
       {/* Ongoing Delivery Cards */}
-      {activeOrders.length > 0 && (
+      {/* {activeOrders.length > 0 && (
         <div className="space-y-3">
           <h2 className="text-xs font-black uppercase tracking-wider text-primary flex items-center gap-2">
             <Truck className="size-3.5 text-primary" /> Active Orders &amp; Fulfillment in Progress
@@ -483,7 +483,7 @@ export function OrdersManager({
             ))}
           </div>
         </div>
-      )}
+      )} */}
 
       {/* Track Orders Filter & Search Bar */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between bg-card p-4 rounded-2xl border border-border shadow-xs">

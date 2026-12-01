@@ -494,10 +494,11 @@ export async function createQuotation(data: {
       );
     }
 
-    // Check for duplicate reference
+    // Check for duplicate reference within the same client (uniqueness = client_id + internal_reference)
     const dupCheck = await sql`
       SELECT id FROM quotations
-      WHERE internal_reference = ${manualRef}
+      WHERE client_id = ${data.clientId}
+        AND internal_reference = ${manualRef}
       LIMIT 1
     `;
     if (dupCheck.length > 0) {
@@ -588,7 +589,22 @@ export async function createQuotation(data: {
       )
       RETURNING id;
     `;
-  } catch {
+  } catch (err: unknown) {
+    const dbErr = err as { code?: string; constraint?: string; message?: string };
+    const isMissingCommissionCol =
+      dbErr?.code === "42703" ||
+      Boolean(dbErr?.message?.includes("default_commission_percent"));
+    if (!isMissingCommissionCol) {
+      if (
+        dbErr?.code === "23505" ||
+        dbErr?.constraint === "uq_quotation_client_ref"
+      ) {
+        throw new Error(
+          `La référence "${reference}" existe déjà. Veuillez choisir une autre référence.`
+        );
+      }
+      throw err;
+    }
     quoteRows = await sql`
       INSERT INTO quotations (
         client_id, doc_type, client_rfq_number, internal_reference,
