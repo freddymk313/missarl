@@ -13,7 +13,7 @@ export interface UnpaidInvoiceRow {
   issueDate: string; // YYYY-MM-DD
   invoiceNumber: string; // Internal MIS reference (e.g. MIS/FAC/2026/001)
   normalizedInvoiceNumber: string | null; // DGI reference (e.g. FC/CD02035320/1-6/2026)
-  clientPoNumber: string | null; // Customer PO number (e.g. PO 5100002237 OX)
+  clientPoNumber: string | null; // Customer PO number (e.g. PO 5100002237 OI)
   orderNumber: string | null;
   currency: string;
   debit: number; // Total invoiced amount
