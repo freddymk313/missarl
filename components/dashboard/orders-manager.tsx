@@ -74,7 +74,7 @@ export function OrdersManager({
   const fullClientPoNumber = useMemo(() => {
     const trimmed = poNumber.trim();
     if (!trimmed) return "";
-    return `PO ${trimmed} OI`;
+    return /^PO\b/i.test(trimmed) ? trimmed : `PO ${trimmed}`;
   }, [poNumber]);
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState("");
   const [notes, setNotes] = useState("");
@@ -1004,7 +1004,7 @@ export function OrdersManager({
                       </span>
                     ) : (
                       <span className="text-[10px] text-muted-foreground font-mono">
-                        ex: PO 46534 OI
+                        ex: PO 46534 OI / OX
                       </span>
                     )}
                   </div>
@@ -1015,18 +1015,14 @@ export function OrdersManager({
                     <input
                       required
                       type="text"
-                      placeholder="46534"
+                      placeholder="46534 OI"
                       value={poNumber}
                       onChange={(e) => {
-                        let val = e.target.value;
-                        val = val.replace(/^PO\s*[-/]?\s*/i, "").replace(/\s*[-/]?\s*OI$/i, "");
+                        const val = e.target.value.replace(/^PO\s*[-/]?\s*/i, "");
                         setPoNumber(val);
                       }}
-                      className="h-9 w-full rounded-xl border border-border bg-card pl-10 pr-10 text-xs font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+                      className="h-9 w-full rounded-xl border border-border bg-card pl-10 pr-3 text-xs font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20"
                     />
-                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-muted-foreground select-none">
-                      OI
-                    </span>
                   </div>
                 </div>
 

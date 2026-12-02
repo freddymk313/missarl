@@ -807,7 +807,6 @@ export async function generateQuotationPdf(
   const hasDiscount = discountPct > 0 || discountAmt > 0;
   const totalRowsCount = hasDiscount ? 5 : 3;
   const totalsBottom = currentY - totRowH * totalRowsCount;
-  const PALE_PEACH: RGB = rgb(0.988, 0.894, 0.839);
 
   // Row 1: Sub Total (Gross)
   const subY = currentY - totRowH;
@@ -847,7 +846,7 @@ export async function generateQuotationPdf(
       y: discY,
       width: totW,
       height: totRowH,
-      color: PALE_PEACH,
+      color: PALE_YELLOW,
     });
     const discLabel = `DISCOUNT ${Number.isInteger(discountPct) ? discountPct : discountPct.toFixed(2)}%`;
     const discLabelW = fontRegular.widthOfTextAtSize(discLabel, 8.04);
@@ -882,7 +881,7 @@ export async function generateQuotationPdf(
       y: netY,
       width: totW,
       height: totRowH,
-      color: WHITE,
+      color: PALE_YELLOW,
     });
     const netLabel = "Net Sub Total";
     const netLabelW = fontRegular.widthOfTextAtSize(netLabel, 8.04);

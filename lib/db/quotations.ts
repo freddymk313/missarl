@@ -623,20 +623,29 @@ export async function createQuotation(data: {
     `;
   } catch (err: unknown) {
     const dbErr = err as { code?: string; constraint?: string; message?: string };
-    const isMissingMigrationCol =
-      dbErr?.code === "42703" ||
-      Boolean(dbErr?.message?.includes("default_commission_percent")) ||
-      Boolean(dbErr?.message?.includes("global_discount_"));
-    if (!isMissingMigrationCol) {
-      if (
-        dbErr?.code === "23505" ||
-        dbErr?.constraint === "uq_quotation_client_ref"
-      ) {
-        throw new Error(
-          `La référence "${reference}" existe déjà. Veuillez choisir une autre référence.`
-        );
-      }
+    if (
+      dbErr?.code === "23505" ||
+      dbErr?.constraint === "uq_quotation_client_ref"
+    ) {
+      throw new Error(
+        `La référence "${reference}" existe déjà. Veuillez choisir une autre référence.`
+      );
+    }
+    if (dbErr?.message?.includes("global_discount_")) {
+      throw new Error(
+        "La migration 008 (global_discount_percent / global_discount_amount) n'est pas appliquée sur la base de données. Exécutez `npm run db:migrate`."
+      );
+    }
+    const isMissingCommissionCol =
+      dbErr?.code === "42703" &&
+      Boolean(dbErr?.message?.includes("default_commission_percent"));
+    if (!isMissingCommissionCol) {
       throw err;
+    }
+    if (globalDiscountPercent > 0 || globalDiscountAmount > 0) {
+      throw new Error(
+        "La migration 008 (global_discount_percent / global_discount_amount) n'est pas appliquée sur la base de données. Exécutez `npm run db:migrate`."
+      );
     }
     quoteRows = await sql`
       INSERT INTO quotations (
@@ -1038,8 +1047,25 @@ export async function updateQuotation(data: {
         updated_at             = NOW()
       WHERE id = ${data.quotationId}
     `;
-  } catch {
-    // Fallback: without default_commission_percent column
+  } catch (err: unknown) {
+    const dbErr = err as { code?: string; message?: string };
+    if (dbErr?.message?.includes("global_discount_")) {
+      throw new Error(
+        "La migration 008 (global_discount_percent / global_discount_amount) n'est pas appliquée sur la base de données. Exécutez `npm run db:migrate`."
+      );
+    }
+    const isMissingCommissionCol =
+      dbErr?.code === "42703" &&
+      Boolean(dbErr?.message?.includes("default_commission_percent"));
+    if (!isMissingCommissionCol) {
+      throw err;
+    }
+    if (globalDiscountPercent > 0 || globalDiscountAmount > 0) {
+      throw new Error(
+        "La migration 008 (global_discount_percent / global_discount_amount) n'est pas appliquée sur la base de données. Exécutez `npm run db:migrate`."
+      );
+    }
+    // Fallback: without default_commission_percent column (only when discount is 0)
     await sql`
       UPDATE quotations
       SET

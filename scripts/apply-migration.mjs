@@ -1,5 +1,5 @@
 import { neon, neonConfig } from "@neondatabase/serverless";
-import { resolve4 } from "dns/promises";
+import dns from "dns";
 import https from "https";
 import fs from "fs";
 import path from "path";
@@ -14,8 +14,14 @@ if (!databaseUrl) {
 
 const host = new URL(databaseUrl.replace(/^postgresql:\/\//, "https://")).hostname;
 
-const ips = await resolve4(host);
-console.log(`Connecting to ${host} via IPs:`, ips);
+let ips = [];
+try {
+  const addresses = await dns.promises.lookup(host, { all: true, family: 4 });
+  ips = addresses.map((a) => a.address).filter(Boolean);
+} catch {
+  ips = [];
+}
+console.log(`Connecting to ${host} via IPs:`, ips.length > 0 ? ips : [host]);
 
 const httpsAgent = new https.Agent({
   keepAlive: true,

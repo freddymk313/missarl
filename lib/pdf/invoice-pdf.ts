@@ -8,9 +8,7 @@ import {
   StandardFonts,
   PDFPage,
   PDFImage,
-  rgb,
 } from "pdf-lib";
-import type { RGB } from "pdf-lib";
 import { formatQuantity } from "@/lib/number-format";
 import {
   BLACK,
@@ -395,7 +393,6 @@ export async function generateInvoicePdf(
   const discountAmt = data.globalDiscountAmount ?? 0;
   const hasDiscount = discountPct > 0 || discountAmt > 0;
   const totalRowsCount = hasDiscount ? 5 : 3;
-  const PALE_PEACH: RGB = rgb(0.988, 0.894, 0.839);
 
   // Sub Total
   const subY = currentY - totRowH;
@@ -435,7 +432,7 @@ export async function generateInvoicePdf(
       y: discY,
       width: totW,
       height: totRowH,
-      color: PALE_PEACH,
+      color: PALE_YELLOW,
     });
     const discLabel = `DISCOUNT ${Number.isInteger(discountPct) ? discountPct : discountPct.toFixed(2)}%`;
     const discLabelW = fontRegular.widthOfTextAtSize(discLabel, 8.04);
@@ -470,7 +467,7 @@ export async function generateInvoicePdf(
       y: netY,
       width: totW,
       height: totRowH,
-      color: WHITE,
+      color: PALE_YELLOW,
     });
     const netLabel = "Net Sub Total";
     const netLabelW = fontRegular.widthOfTextAtSize(netLabel, 8.04);
