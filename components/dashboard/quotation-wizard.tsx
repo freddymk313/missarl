@@ -24,6 +24,7 @@ import { createQuotationAction, updateQuotationAction, getNextQuotationReference
 import { formatUSD } from "@/lib/formatters";
 import { USNumberInput } from "@/components/dashboard/ui/us-number-input";
 import { QuotationPdfActions } from "@/components/dashboard/quotation-pdf-actions";
+import { computeDocumentFinancials } from "@/lib/quotation-utils";
 import type { QuotationRecord, QuotationLineItem } from "@/lib/db/quotations";
 import type { QuotationDraftLineInput } from "@/lib/rfq-import-types";
 
@@ -383,6 +384,10 @@ export function QuotationWizard({
   const [vatRate, setVatRate] = useState(
     isEdit && initialQuotation ? (initialQuotation.vatRate ?? 16) : 16,
   );
+  const [globalDiscountPercent, setGlobalDiscountPercent] = useState<number>(
+    isEdit && initialQuotation ? (initialQuotation.globalDiscountPercent ?? 0) : 0,
+  );
+  const [globalDiscountValid, setGlobalDiscountValid] = useState(true);
   const [globalCommission, setGlobalCommission] = useState(
     isEdit && initialQuotation
       ? (initialQuotation.defaultCommissionPercent ?? 75)
@@ -688,12 +693,19 @@ export function QuotationWizard({
     return sum + qty * price * (1 - disc / 100);
   }, 0);
 
-  const grossMargin = subtotalSelling - totalPurchaseCost;
+  const financials = computeDocumentFinancials({
+    grossSubtotal: subtotalSelling,
+    globalDiscountPercent: globalDiscountPercent ?? 0,
+    vatRate,
+  });
+  const globalDiscountAmount = financials.globalDiscountAmount;
+  const netSubtotal = financials.netSubtotal;
+  const grossMargin = netSubtotal - totalPurchaseCost;
   const marginPercent =
     totalPurchaseCost > 0 ? (grossMargin / totalPurchaseCost) * 100 : 0;
 
-  const vatAmount = subtotalSelling * (vatRate / 100);
-  const grandTotal = subtotalSelling + vatAmount;
+  const vatAmount = financials.vatAmount;
+  const grandTotal = financials.grandTotal;
 
   // ── Submit ────────────────────────────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
@@ -715,6 +727,11 @@ export function QuotationWizard({
       return;
     }
 
+    if (!globalDiscountValid || globalDiscountPercent < 0 || globalDiscountPercent > 100) {
+      setError("Global discount percentage must be between 0 and 100.");
+      return;
+    }
+
     const validLines = lines.filter((l) => l.description.trim() !== "");
     if (validLines.length === 0) {
       setError("Please add at least one item with a description.");
@@ -731,6 +748,7 @@ export function QuotationWizard({
           clientRfqNumber: fullRfq || undefined,
           validityDays,
           vatRate,
+          globalDiscountPercent,
           paymentTerms,
           deliveryLeadTime,
           notes,
@@ -786,6 +804,7 @@ export function QuotationWizard({
           clientRfqNumber: fullRfq || undefined,
           validityDays,
           vatRate,
+          globalDiscountPercent,
           paymentTerms,
           deliveryLeadTime,
           notes,
@@ -1585,15 +1604,52 @@ export function QuotationWizard({
             {/* Client-facing totals */}
             <div className="space-y-3 text-xs">
               <div className="flex justify-between text-muted-foreground">
-                <span>Gross Subtotal excl. tax (Client):</span>
+                <span>Gross Subtotal excl. VAT:</span>
                 <span className="font-mono font-bold text-foreground">
-                  {formatUSD(subtotalSelling)}
+                  {formatUSD(financials.grossSubtotal)}
                 </span>
               </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-muted-foreground font-semibold shrink-0">
+                  Global Discount (%):
+                </label>
+                <div className="w-24">
+                  <USNumberInput
+                    value={globalDiscountPercent}
+                    onValueChange={(val) => setGlobalDiscountPercent(val ?? 0)}
+                    onValidityChange={(v) => setGlobalDiscountValid(v)}
+                    decimalScale={2}
+                    minDecimalsDisplay={0}
+                    min={0}
+                    max={100}
+                    placeholder="0"
+                    className="h-8 w-full rounded-lg border border-border bg-card px-2.5 text-right text-xs font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+                  />
+                </div>
+              </div>
+
+              {(globalDiscountPercent > 0 || globalDiscountAmount > 0) && (
+                <>
+                  <div className="flex justify-between text-destructive font-semibold">
+                    <span>Discount Amount ({globalDiscountPercent}%):</span>
+                    <span className="font-mono font-bold">
+                      -{formatUSD(globalDiscountAmount)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-foreground font-semibold pt-1.5 border-t border-border/60">
+                    <span>Net Subtotal excl. VAT:</span>
+                    <span className="font-mono font-bold">
+                      {formatUSD(netSubtotal)}
+                    </span>
+                  </div>
+                </>
+              )}
+
               <div className="flex justify-between text-muted-foreground">
-                <span>Applicable VAT rate:</span>
+                <span>VAT Rate:</span>
                 <span className="font-mono font-bold text-foreground">
-                  {vatRate} %
+                  {vatRate}%
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
@@ -1605,7 +1661,7 @@ export function QuotationWizard({
               <div className="pt-3 border-t border-border flex justify-between items-baseline">
                 <div>
                   <span className="text-xs font-black uppercase text-foreground">
-                    Total incl. tax
+                    GRAND TOTAL TTC
                   </span>
                   <p className="text-[10px] text-muted-foreground">
                     Official currency: USD

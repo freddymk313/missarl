@@ -585,12 +585,35 @@ export function InvoicesManager({ initialInvoices }: InvoicesManagerProps) {
             {/* Financial Balance Card */}
             <div className="rounded-xl border border-border bg-secondary/30 p-4 space-y-2 text-xs">
               <div className="flex justify-between text-muted-foreground">
-                <span>Subtotal (excl. tax):</span>
+                <span>Gross Subtotal excl. VAT:</span>
                 <MoneyText
                   amount={selectedInvoice.subtotal}
                   className="font-mono font-bold text-foreground"
                 />
               </div>
+              {((selectedInvoice.globalDiscountPercent ?? 0) > 0 ||
+                (selectedInvoice.globalDiscountAmount ?? 0) > 0) && (
+                <>
+                  <div className="flex justify-between text-destructive font-semibold">
+                    <span>
+                      Global Discount ({selectedInvoice.globalDiscountPercent ?? 0}%):
+                    </span>
+                    <span className="font-mono font-bold">
+                      -{formatUSD(selectedInvoice.globalDiscountAmount ?? 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-foreground font-semibold">
+                    <span>Net Subtotal excl. VAT:</span>
+                    <MoneyText
+                      amount={
+                        selectedInvoice.subtotal -
+                        (selectedInvoice.globalDiscountAmount ?? 0)
+                      }
+                      className="font-mono font-bold"
+                    />
+                  </div>
+                </>
+              )}
               <div className="flex justify-between text-muted-foreground">
                 <span>VAT ({selectedInvoice.vatRate}%):</span>
                 <MoneyText
@@ -599,7 +622,7 @@ export function InvoicesManager({ initialInvoices }: InvoicesManagerProps) {
                 />
               </div>
               <div className="flex justify-between text-muted-foreground border-t border-border/80 pt-2">
-                <span>Total Invoice (incl. tax):</span>
+                <span>GRAND TOTAL TTC:</span>
                 <MoneyText
                   amount={selectedInvoice.total}
                   className="font-mono font-bold text-foreground"

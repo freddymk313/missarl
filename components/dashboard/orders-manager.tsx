@@ -330,19 +330,15 @@ export function OrdersManager({
     0
   );
 
-  // Partial PO live calculations in Create PO modal
+  // Inherited PO live calculations from the selected finalized quotation
   const selectedQuote = validatedQuotations.find((q) => q.id === selectedQuoteId);
   const vatRate = selectedQuote?.vatRate ?? 16.0;
-
-  const acceptedLines = quoteItems.filter((it) => it.id && selectedItemIds[it.id]);
-  const calculatedSubtotal = acceptedLines.reduce((sum: number, it) => {
-    const qty = Number((it.id ? acceptedQuantities[it.id] : undefined) ?? it.quantity);
-    const discount = Number(it.discountPercent || 0);
-    const lineSub = Math.round(qty * it.unitPrice * (1 - discount / 100) * 100) / 100;
-    return sum + lineSub;
-  }, 0);
-  const calculatedVat = Math.round(calculatedSubtotal * (vatRate / 100) * 100) / 100;
-  const calculatedTotal = Math.round((calculatedSubtotal + calculatedVat) * 100) / 100;
+  const quoteGlobalDiscountPct = selectedQuote?.globalDiscountPercent ?? 0;
+  const quoteGlobalDiscountAmt = selectedQuote?.globalDiscountAmount ?? 0;
+  const calculatedSubtotal = selectedQuote?.subtotal ?? 0;
+  const calculatedNetSubtotal = Math.round((calculatedSubtotal - quoteGlobalDiscountAmt) * 100) / 100;
+  const calculatedVat = selectedQuote?.vatAmount ?? 0;
+  const calculatedTotal = selectedQuote?.total ?? 0;
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -353,15 +349,10 @@ export function OrdersManager({
       return;
     }
 
-    if (acceptedLines.length === 0) {
-      setFormError("Please select at least one accepted item to create the order.");
+    if (!selectedQuoteId || quoteItems.length === 0) {
+      setFormError("Please select a validated quotation with at least one item.");
       return;
     }
-
-    const payloadSelectedItems = acceptedLines.map((it) => ({
-      quotationItemId: it.id!,
-      quantity: acceptedQuantities[it.id!] ?? it.quantity,
-    }));
 
     setIsSubmitting(true);
     try {
@@ -370,7 +361,6 @@ export function OrdersManager({
         clientPoNumber: fullClientPoNumber,
         expectedDeliveryDate: expectedDeliveryDate || undefined,
         notes,
-        selectedItems: payloadSelectedItems,
       });
 
       if (!res.success) {
@@ -675,15 +665,33 @@ export function OrdersManager({
             {/* Financial Totals */}
             <div className="rounded-xl border border-border bg-secondary/30 p-4 space-y-2 text-xs">
               <div className="flex justify-between text-muted-foreground">
-                <span>Subtotal (excl. tax):</span>
+                <span>Gross Subtotal excl. VAT:</span>
                 <MoneyText amount={selectedOrder.subtotal} className="font-mono font-bold text-foreground" />
               </div>
+              {((selectedOrder.globalDiscountPercent ?? 0) > 0 ||
+                (selectedOrder.globalDiscountAmount ?? 0) > 0) && (
+                <>
+                  <div className="flex justify-between text-destructive font-semibold">
+                    <span>Global Discount ({selectedOrder.globalDiscountPercent ?? 0}%):</span>
+                    <span className="font-mono font-bold">
+                      -{formatUSD(selectedOrder.globalDiscountAmount ?? 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-foreground font-semibold">
+                    <span>Net Subtotal excl. VAT:</span>
+                    <MoneyText
+                      amount={selectedOrder.subtotal - (selectedOrder.globalDiscountAmount ?? 0)}
+                      className="font-mono font-bold"
+                    />
+                  </div>
+                </>
+              )}
               <div className="flex justify-between text-muted-foreground">
                 <span>VAT ({selectedOrder.vatRate}%):</span>
                 <MoneyText amount={selectedOrder.vatAmount} className="font-mono font-bold text-foreground" />
               </div>
               <div className="flex justify-between text-sm font-black text-primary border-t border-border pt-2">
-                <span>TOTAL ORDER (INCL. TAX):</span>
+                <span>TOTAL PO TTC:</span>
                 <MoneyText amount={selectedOrder.total} className="font-mono text-base text-primary" />
               </div>
             </div>
@@ -1035,36 +1043,16 @@ export function OrdersManager({
                 </div>
               </div>
 
-              {/* Partial Items Selection Table */}
+              {/* Finalized Quotation Items Preview (all items inherited) */}
               {selectedQuoteId && (
                 <div className="space-y-2 pt-2 border-t border-border">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                     <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">
-                      Select items accepted by customer PO
+                      Quotation Items Inherited by PO
                     </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const all: Record<string, boolean> = {};
-                          for (const it of quoteItems) {
-                            if (it.id) all[it.id] = true;
-                          }
-                          setSelectedItemIds(all);
-                        }}
-                        className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
-                      >
-                        Select all
-                      </button>
-                      <span className="text-muted-foreground text-xs">•</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedItemIds({})}
-                        className="text-[11px] font-bold text-muted-foreground hover:underline cursor-pointer"
-                      >
-                        Deselect all
-                      </button>
-                    </div>
+                    <span className="text-[11px] text-muted-foreground">
+                      Edit or revise the quotation first if only some items were accepted.
+                    </span>
                   </div>
 
                   {isLoadingQuoteItems ? (
@@ -1078,107 +1066,66 @@ export function OrdersManager({
                   ) : (
                     <div className="rounded-xl border border-border overflow-hidden">
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs min-w-130">
+                        <table className="w-full text-left text-xs min-w-120">
                         <thead className="bg-secondary/40 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
                           <tr>
-                            <th className="p-2.5 w-8 text-center">✓</th>
                             <th className="p-2.5">Item / Description</th>
-                            <th className="p-2.5 text-center">Quoted</th>
+                            <th className="p-2.5 text-center">Qty</th>
                             <th className="p-2.5 text-right">Unit Price</th>
-                            <th className="p-2.5 text-center w-24">Accepted Qty</th>
                             <th className="p-2.5 text-right">Subtotal</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border/60">
-                          {quoteItems.map((it) => {
-                            const isChecked = !!(it.id && selectedItemIds[it.id]);
-                            const acceptedQty = Number((it.id ? acceptedQuantities[it.id] : undefined) ?? it.quantity);
-                            const discount = Number(it.discountPercent || 0);
-                            const lineSub = Math.round(acceptedQty * it.unitPrice * (1 - discount / 100) * 100) / 100;
-
-                            return (
-                              <tr
-                                key={it.id || it.lineNumber}
-                                className={isChecked ? "bg-card" : "bg-secondary/20 opacity-60"}
-                              >
-                                <td className="p-2.5 text-center">
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={(e) => {
-                                      if (!it.id) return;
-                                      const checked = e.target.checked;
-                                      setSelectedItemIds((prev) => ({ ...prev, [it.id!]: checked }));
-                                      if (checked && !acceptedQuantities[it.id]) {
-                                        setAcceptedQuantities((prev) => ({ ...prev, [it.id!]: it.quantity }));
-                                      }
-                                    }}
-                                    className="rounded size-4 text-primary focus:ring-primary/20 cursor-pointer"
-                                  />
-                                </td>
-                                <td className="p-2.5">
-                                  <p className="font-bold text-foreground">{it.description}</p>
-                                  {it.brand && (
-                                    <p className="text-[10px] text-muted-foreground">Brand: {it.brand}</p>
-                                  )}
-                                </td>
-                                <td className="p-2.5 text-center font-mono">
-                                  {it.quantity} {it.unit}
-                                </td>
-                                <td className="p-2.5 text-right font-mono">
-                                  {formatUSD(it.unitPrice)}
-                                </td>
-                                <td className="p-2.5 text-center">
-                                  <USNumberInput
-                                    value={acceptedQty}
-                                    onValueChange={(val) => {
-                                      if (!it.id) return;
-                                      setAcceptedQuantities((prev) => ({
-                                        ...prev,
-                                        [it.id!]: val === null ? 0 : Math.min(val, it.quantity),
-                                      }));
-                                    }}
-                                    decimalScale={4}
-                                    minDecimalsDisplay={0}
-                                    min={0.0001}
-                                    max={it.quantity}
-                                    allowZero={false}
-                                    disabled={!isChecked}
-                                    showValidationError={false}
-                                    className="h-9 w-20 rounded-xl border border-border bg-card px-2 text-center text-xs font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 disabled:opacity-40"
-                                  />
-                                </td>
-                                <td className="p-2.5 text-right font-mono font-bold text-primary">
-                                  {isChecked ? formatUSD(lineSub) : "—"}
-                                </td>
-                              </tr>
-                            );
-                          })}
+                          {quoteItems.map((it) => (
+                            <tr key={it.id || it.lineNumber} className="bg-card">
+                              <td className="p-2.5">
+                                <p className="font-bold text-foreground">{it.description}</p>
+                                {it.brand && (
+                                  <p className="text-[10px] text-muted-foreground">Brand: {it.brand}</p>
+                                )}
+                              </td>
+                              <td className="p-2.5 text-center font-mono">
+                                {it.quantity} {it.unit}
+                              </td>
+                              <td className="p-2.5 text-right font-mono">
+                                {formatUSD(it.unitPrice)}
+                              </td>
+                              <td className="p-2.5 text-right font-mono font-bold text-primary">
+                                {formatUSD(it.lineSubtotal)}
+                              </td>
+                            </tr>
+                          ))}
                         </tbody>
                       </table>
                     </div>
                   </div>
                   )}
 
-                  {/* Live Financial Summary */}
-                  {acceptedLines.length > 0 && (
+                  {/* Inherited Financial Summary */}
+                  {quoteItems.length > 0 && (
                     <div className="rounded-xl bg-secondary/40 p-3 text-xs space-y-1.5 border border-border">
                       <div className="flex justify-between text-muted-foreground">
-                        <span>Selected items:</span>
-                        <span className="font-bold text-foreground">
-                          {acceptedLines.length} / {quoteItems.length}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-muted-foreground">
-                        <span>Accepted Subtotal (excl. tax):</span>
+                        <span>Gross Subtotal excl. VAT:</span>
                         <MoneyText amount={calculatedSubtotal} className="font-mono font-bold text-foreground" />
                       </div>
+                      {(quoteGlobalDiscountPct > 0 || quoteGlobalDiscountAmt > 0) && (
+                        <>
+                          <div className="flex justify-between text-destructive font-semibold">
+                            <span>Global Discount ({quoteGlobalDiscountPct}%):</span>
+                            <span className="font-mono font-bold">-{formatUSD(quoteGlobalDiscountAmt)}</span>
+                          </div>
+                          <div className="flex justify-between text-foreground font-semibold">
+                            <span>Net Subtotal excl. VAT:</span>
+                            <MoneyText amount={calculatedNetSubtotal} className="font-mono font-bold" />
+                          </div>
+                        </>
+                      )}
                       <div className="flex justify-between text-muted-foreground">
                         <span>VAT ({vatRate}%):</span>
                         <MoneyText amount={calculatedVat} className="font-mono font-bold text-foreground" />
                       </div>
                       <div className="flex justify-between text-sm font-black text-primary border-t border-border pt-1.5">
-                        <span>TOTAL ACCEPTED ORDER:</span>
+                        <span>TOTAL PO TTC:</span>
                         <MoneyText amount={calculatedTotal} className="font-mono text-base text-primary" />
                       </div>
                     </div>
@@ -1209,7 +1156,7 @@ export function OrdersManager({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting || acceptedLines.length === 0}
+                  disabled={isSubmitting || quoteItems.length === 0}
                   className="h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
                 >
                   {isSubmitting ? "Creating..." : "Create Purchase Order"}

@@ -8,7 +8,9 @@ import {
   StandardFonts,
   PDFPage,
   PDFImage,
+  rgb,
 } from "pdf-lib";
+import type { RGB } from "pdf-lib";
 import { formatQuantity } from "@/lib/number-format";
 import {
   BLACK,
@@ -16,6 +18,7 @@ import {
   BRIGHT_YELLOW,
   PALE_YELLOW,
   SOFT_BLUE,
+  RED_TEXT,
   BORDER_WIDTH,
   PAGE_WIDTH,
   PAGE_HEIGHT,
@@ -189,7 +192,9 @@ export async function generateInvoicePdf(
 
   const PAGE1_BOTTOM_LIMIT = 59.78;
   const PAGE_CONT_TOP_Y = 787.32;
-  const TOTALS_AND_SIGS_HEIGHT = 18 * 3 + 115; // 3 rows of totals + signatures block
+  const hasDiscountPrecheck =
+    (data.globalDiscountPercent ?? 0) > 0 || (data.globalDiscountAmount ?? 0) > 0;
+  const TOTALS_AND_SIGS_HEIGHT = 18 * (hasDiscountPrecheck ? 5 : 3) + 115;
 
   for (let i = 0; i < data.lines.length; i++) {
     const line = data.lines[i];
@@ -386,6 +391,11 @@ export async function generateInvoicePdf(
   const totRowH = 18.0;
   const totX = COL_X.total;
   const totW = COL_W.total;
+  const discountPct = data.globalDiscountPercent ?? 0;
+  const discountAmt = data.globalDiscountAmount ?? 0;
+  const hasDiscount = discountPct > 0 || discountAmt > 0;
+  const totalRowsCount = hasDiscount ? 5 : 3;
+  const PALE_PEACH: RGB = rgb(0.988, 0.894, 0.839);
 
   // Sub Total
   const subY = currentY - totRowH;
@@ -415,8 +425,84 @@ export async function generateInvoicePdf(
     color: BLACK,
   });
 
+  let prevRowY = subY;
+
+  if (hasDiscount) {
+    // DISCOUNT X%
+    const discY = prevRowY - totRowH;
+    currentPage.drawRectangle({
+      x: totX,
+      y: discY,
+      width: totW,
+      height: totRowH,
+      color: PALE_PEACH,
+    });
+    const discLabel = `DISCOUNT ${Number.isInteger(discountPct) ? discountPct : discountPct.toFixed(2)}%`;
+    const discLabelW = fontRegular.widthOfTextAtSize(discLabel, 8.04);
+    currentPage.drawText(discLabel, {
+      x: totX - discLabelW - 4,
+      y: discY + 5.2,
+      size: 8.04,
+      font: fontRegular,
+      color: RED_TEXT,
+    });
+    const discValStr = `-${formatCurrency(discountAmt)}`;
+    const discValW = fontRegular.widthOfTextAtSize(discValStr, 8.04);
+    currentPage.drawText(discValStr, {
+      x: totX + totW - discValW - 3,
+      y: discY + 5.2,
+      size: 8.04,
+      font: fontRegular,
+      color: RED_TEXT,
+    });
+    currentPage.drawRectangle({
+      x: totX,
+      y: discY,
+      width: totW,
+      height: BORDER_WIDTH,
+      color: BLACK,
+    });
+
+    // Net Sub Total
+    const netY = discY - totRowH;
+    currentPage.drawRectangle({
+      x: totX,
+      y: netY,
+      width: totW,
+      height: totRowH,
+      color: WHITE,
+    });
+    const netLabel = "Net Sub Total";
+    const netLabelW = fontRegular.widthOfTextAtSize(netLabel, 8.04);
+    currentPage.drawText(netLabel, {
+      x: totX - netLabelW - 4,
+      y: netY + 5.2,
+      size: 8.04,
+      font: fontRegular,
+      color: BLACK,
+    });
+    const netVal = Math.round((data.subtotal - discountAmt) * 100) / 100;
+    const netValStr = formatCurrency(netVal);
+    const netValW = fontRegular.widthOfTextAtSize(netValStr, 8.04);
+    currentPage.drawText(netValStr, {
+      x: totX + totW - netValW - 3,
+      y: netY + 5.2,
+      size: 8.04,
+      font: fontRegular,
+      color: BLACK,
+    });
+    currentPage.drawRectangle({
+      x: totX,
+      y: netY,
+      width: totW,
+      height: BORDER_WIDTH,
+      color: BLACK,
+    });
+    prevRowY = netY;
+  }
+
   // VAT
-  const vatY = subY - totRowH;
+  const vatY = prevRowY - totRowH;
   currentPage.drawRectangle({
     x: totX,
     y: vatY,
@@ -497,14 +583,14 @@ export async function generateInvoicePdf(
     x: totX,
     y: grandY,
     width: BORDER_WIDTH,
-    height: totRowH * 3,
+    height: totRowH * totalRowsCount,
     color: BLACK,
   });
   currentPage.drawRectangle({
     x: RIGHT_EDGE - BORDER_WIDTH,
     y: grandY,
     width: BORDER_WIDTH,
-    height: totRowH * 3,
+    height: totRowH * totalRowsCount,
     color: BLACK,
   });
 

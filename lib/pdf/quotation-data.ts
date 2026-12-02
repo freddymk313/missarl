@@ -62,6 +62,8 @@ export interface QuotationPdfData {
   status: string;
   lines: QuotationLineForPdf[];
   subtotal: number;
+  globalDiscountPercent: number;
+  globalDiscountAmount: number;
   vatRate: number;
   vatAmount: number;
   total: number;
@@ -231,6 +233,8 @@ export async function getQuotationPdfData(
     lines,
     // Persisted totals
     subtotal: record.subtotal,
+    globalDiscountPercent: record.globalDiscountPercent ?? 0,
+    globalDiscountAmount: record.globalDiscountAmount ?? 0,
     vatRate: record.vatRate,
     vatAmount: record.vatAmount,
     total: record.total,

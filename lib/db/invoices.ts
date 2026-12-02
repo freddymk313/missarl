@@ -41,6 +41,8 @@ export interface InvoiceRecord {
   status: "DRAFT" | "ISSUED" | "PARTIALLY_PAID" | "PAID" | "OVERDUE" | "CANCELLED";
   currency: string;
   subtotal: number;
+  globalDiscountPercent?: number;
+  globalDiscountAmount?: number;
   vatRate: number;
   vatAmount: number;
   total: number;
@@ -88,6 +90,8 @@ export async function getInvoices(options?: {
         i.status,
         i.currency,
         i.subtotal::float as subtotal,
+        COALESCE((to_jsonb(i)->>'global_discount_percent')::float, 0.0) as "globalDiscountPercent",
+        COALESCE((to_jsonb(i)->>'global_discount_amount')::float, 0.0) as "globalDiscountAmount",
         i.vat_rate::float as "vatRate",
         i.vat_amount::float as "vatAmount",
         i.total::float as total,
@@ -140,6 +144,8 @@ export async function getInvoices(options?: {
           i.status,
           i.currency,
           i.subtotal::float as subtotal,
+          COALESCE((to_jsonb(i)->>'global_discount_percent')::float, 0.0) as "globalDiscountPercent",
+          COALESCE((to_jsonb(i)->>'global_discount_amount')::float, 0.0) as "globalDiscountAmount",
           i.vat_rate::float as "vatRate",
           i.vat_amount::float as "vatAmount",
           i.total::float as total,
@@ -204,6 +210,8 @@ export async function getInvoiceById(id: string): Promise<InvoiceRecord | null> 
         i.status,
         i.currency,
         i.subtotal::float as subtotal,
+        COALESCE((to_jsonb(i)->>'global_discount_percent')::float, 0.0) as "globalDiscountPercent",
+        COALESCE((to_jsonb(i)->>'global_discount_amount')::float, 0.0) as "globalDiscountAmount",
         i.vat_rate::float as "vatRate",
         i.vat_amount::float as "vatAmount",
         i.total::float as total,
@@ -253,6 +261,8 @@ export async function getInvoiceById(id: string): Promise<InvoiceRecord | null> 
           i.status,
           i.currency,
           i.subtotal::float as subtotal,
+          COALESCE((to_jsonb(i)->>'global_discount_percent')::float, 0.0) as "globalDiscountPercent",
+          COALESCE((to_jsonb(i)->>'global_discount_amount')::float, 0.0) as "globalDiscountAmount",
           i.vat_rate::float as "vatRate",
           i.vat_amount::float as "vatAmount",
           i.total::float as total,
@@ -375,33 +385,74 @@ export async function createInvoiceFromOrder(data: {
   const dueDate = new Date();
   dueDate.setDate(dueDate.getDate() + dueDays);
 
-  const invoiceRows = await sql`
-    INSERT INTO invoices (
-      invoice_number, client_id, order_id, quotation_id,
-      issue_date, due_date, status, currency,
-      subtotal, vat_rate, vat_amount, total,
-      paid_amount, balance_due, notes, created_by
-    )
-    VALUES (
-      ${invoiceNumber},
-      ${order.clientId},
-      ${order.id},
-      ${order.quotationId},
-      CURRENT_DATE,
-      ${dueDate.toISOString().split("T")[0]},
-      'ISSUED',
-      ${order.currency},
-      ${order.subtotal},
-      ${order.vatRate},
-      ${order.vatAmount},
-      ${order.total},
-      0.00,
-      ${order.total},
-      ${data.notes?.trim() || null},
-      ${data.userId}
-    )
-    RETURNING id;
-  `;
+  const globalDiscountPercent = order.globalDiscountPercent ?? 0;
+  const globalDiscountAmount = order.globalDiscountAmount ?? 0;
+
+  let invoiceRows;
+  try {
+    invoiceRows = await sql`
+      INSERT INTO invoices (
+        invoice_number, client_id, order_id, quotation_id,
+        issue_date, due_date, status, currency,
+        subtotal, global_discount_percent, global_discount_amount,
+        vat_rate, vat_amount, total,
+        paid_amount, balance_due, notes, created_by
+      )
+      VALUES (
+        ${invoiceNumber},
+        ${order.clientId},
+        ${order.id},
+        ${order.quotationId},
+        CURRENT_DATE,
+        ${dueDate.toISOString().split("T")[0]},
+        'ISSUED',
+        ${order.currency},
+        ${order.subtotal},
+        ${globalDiscountPercent},
+        ${globalDiscountAmount},
+        ${order.vatRate},
+        ${order.vatAmount},
+        ${order.total},
+        0.00,
+        ${order.total},
+        ${data.notes?.trim() || null},
+        ${data.userId}
+      )
+      RETURNING id;
+    `;
+  } catch (err: unknown) {
+    const dbErr = err as { code?: string; message?: string };
+    const isMissingMigrationCol =
+      dbErr?.code === "42703" || Boolean(dbErr?.message?.includes("global_discount_"));
+    if (!isMissingMigrationCol) throw err;
+    invoiceRows = await sql`
+      INSERT INTO invoices (
+        invoice_number, client_id, order_id, quotation_id,
+        issue_date, due_date, status, currency,
+        subtotal, vat_rate, vat_amount, total,
+        paid_amount, balance_due, notes, created_by
+      )
+      VALUES (
+        ${invoiceNumber},
+        ${order.clientId},
+        ${order.id},
+        ${order.quotationId},
+        CURRENT_DATE,
+        ${dueDate.toISOString().split("T")[0]},
+        'ISSUED',
+        ${order.currency},
+        ${order.subtotal},
+        ${order.vatRate},
+        ${order.vatAmount},
+        ${order.total},
+        0.00,
+        ${order.total},
+        ${data.notes?.trim() || null},
+        ${data.userId}
+      )
+      RETURNING id;
+    `;
+  }
 
   const invoiceId = invoiceRows[0].id as string;
 

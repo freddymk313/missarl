@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Plus,
   Search,
@@ -19,11 +20,16 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
+  CopyPlus,
 } from "lucide-react";
 import type { QuotationRecord, QuotationGlobalStats } from "@/lib/db/quotations";
 import { isQuotationEditable } from "@/lib/quotation-utils";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { updateQuotationStatusAction, searchQuotationsPaginatedAction } from "@/actions/quotations";
+import {
+  updateQuotationStatusAction,
+  searchQuotationsPaginatedAction,
+  createQuotationRevisionAction,
+} from "@/actions/quotations";
 import { RefChip } from "@/components/dashboard/ui/ref-chip";
 import { MoneyText } from "@/components/dashboard/ui/money-text";
 import { DetailSheet } from "@/components/dashboard/ui/detail-sheet";
@@ -58,7 +64,10 @@ export function QuotationsList({
   initialStatus,
   initialDocType,
 }: QuotationsListProps) {
+  const router = useRouter();
   const [quotations, setQuotations] = useState<QuotationRecord[]>(initialQuotations);
+  const [isCreatingRevision, setIsCreatingRevision] = useState(false);
+  const [revisionError, setRevisionError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(initialTotalCount);
   const [page, setPage] = useState(initialPage);
   const [pageSize, setPageSize] = useState<QuotationPageSize>(initialPageSize);
@@ -156,6 +165,22 @@ export function QuotationsList({
       setCancellingId(null);
       setCancellationReason("");
       fetchPage({});
+    }
+  };
+
+  const handleCreateRevision = async (id: string) => {
+    setRevisionError(null);
+    setIsCreatingRevision(true);
+    try {
+      const res = await createQuotationRevisionAction(id);
+      if (!res.success) {
+        setRevisionError(res.error);
+      } else {
+        setSelectedQuote(null);
+        router.push(`/dashboard/quotes/${res.quotation.id}/edit`);
+      }
+    } finally {
+      setIsCreatingRevision(false);
     }
   };
 
@@ -662,12 +687,35 @@ export function QuotationsList({
             {/* Financial Summary */}
             <div className="rounded-xl border border-border bg-secondary/30 p-4 space-y-2 text-xs">
               <div className="flex justify-between text-muted-foreground">
-                <span>Subtotal (excl. tax):</span>
+                <span>Gross Subtotal (excl. VAT):</span>
                 <MoneyText
                   amount={selectedQuote.subtotal}
                   className="font-mono font-bold text-foreground"
                 />
               </div>
+              {((selectedQuote.globalDiscountPercent ?? 0) > 0 ||
+                (selectedQuote.globalDiscountAmount ?? 0) > 0) && (
+                <>
+                  <div className="flex justify-between text-destructive font-semibold">
+                    <span>
+                      Global Discount ({selectedQuote.globalDiscountPercent ?? 0}%):
+                    </span>
+                    <span className="font-mono font-bold">
+                      -{formatUSD(selectedQuote.globalDiscountAmount ?? 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-foreground font-semibold">
+                    <span>Net Subtotal (excl. VAT):</span>
+                    <MoneyText
+                      amount={
+                        selectedQuote.subtotal -
+                        (selectedQuote.globalDiscountAmount ?? 0)
+                      }
+                      className="font-mono font-bold"
+                    />
+                  </div>
+                </>
+              )}
               <div className="flex justify-between text-muted-foreground">
                 <span>VAT ({selectedQuote.vatRate}%):</span>
                 <MoneyText
@@ -676,7 +724,7 @@ export function QuotationsList({
                 />
               </div>
               <div className="flex justify-between text-sm font-black text-primary border-t border-border pt-2">
-                <span>TOTAL (incl. tax):</span>
+                <span>GRAND TOTAL TTC:</span>
                 <MoneyText
                   amount={selectedQuote.total}
                   className="font-mono text-base text-primary"
@@ -758,6 +806,24 @@ export function QuotationsList({
                     <ArrowRight className="size-4" /> Convert to Purchase Order
                     (PO)
                   </Link>
+                  <button
+                    type="button"
+                    disabled={isCreatingRevision}
+                    onClick={() => handleCreateRevision(selectedQuote.id)}
+                    className="w-full inline-flex items-center justify-center gap-2 h-10 rounded-xl border border-border bg-card text-foreground text-xs font-bold hover:bg-secondary transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {isCreatingRevision ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <CopyPlus className="size-4" />
+                    )}
+                    {isCreatingRevision ? "Creating Revision..." : "Create Revision"}
+                  </button>
+                  {revisionError && (
+                    <p className="text-[11px] font-semibold text-destructive text-center">
+                      {revisionError}
+                    </p>
+                  )}
                   <p className="text-[11px] text-muted-foreground text-center">
                     Ce devis est validé commercialement et ne peut plus être
                     modifié directement.

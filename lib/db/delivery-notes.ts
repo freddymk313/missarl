@@ -7,6 +7,10 @@
 import { sql } from "@/lib/db";
 import { getOrderById } from "@/lib/db/orders";
 import { logAudit } from "@/lib/db/audit";
+import {
+  computeDocumentFinancials,
+  roundToTwoDecimals,
+} from "@/lib/quotation-utils";
 
 export interface DeliveryNoteLineItem {
   id: string;
@@ -380,10 +384,79 @@ export async function createDeliveryBatch(data: {
     });
   }
 
-  // 3. Financial calculations for this batch only
+  // 3. Financial calculations for this batch only (with document-level PO discount & cumulative reconciliation)
   const vatRate = order.vatRate || 16.0;
-  const vatAmount = Math.round(batchSubtotal * (vatRate / 100) * 100) / 100;
-  const batchTotal = Math.round((batchSubtotal + vatAmount) * 100) / 100;
+  const orderDiscountPct = order.globalDiscountPercent ?? 0;
+  const orderDiscountAmt = order.globalDiscountAmount ?? 0;
+
+  let batchDiscountAmount = 0;
+  let vatAmount = 0;
+  let batchTotal = 0;
+
+  if (orderDiscountPct > 0 || orderDiscountAmt > 0) {
+    const prevInvRows = await sql`
+      SELECT
+        COALESCE(SUM(COALESCE((to_jsonb(i)->>'global_discount_amount')::numeric, 0)), 0)::float AS "invoicedDiscount",
+        COALESCE(SUM(total), 0)::float AS "invoicedTotal"
+      FROM invoices i
+      WHERE i.order_id = ${order.id} AND i.status != 'CANCELLED'
+    `;
+    const prevInvoicedDiscount = Number(prevInvRows[0]?.invoicedDiscount ?? 0) || 0;
+    const prevInvoicedTotal = Number(prevInvRows[0]?.invoicedTotal ?? 0) || 0;
+
+    // Check if this batch completes all remaining quantities on the order
+    const batchQtyByOrderItem = new Map<string, number>();
+    for (const vi of validatedItems) {
+      batchQtyByOrderItem.set(vi.orderItem.id, vi.quantityToDeliver);
+    }
+    const isFinalDeliveryBatch = order.items.every((oi) => {
+      const available = allocations[oi.id]?.available ?? 0;
+      const inThisBatch = batchQtyByOrderItem.get(oi.id) ?? 0;
+      return inThisBatch >= available - 0.0001;
+    });
+
+    const remainingAllowedDiscount = roundToTwoDecimals(
+      Math.max(0, orderDiscountAmt - prevInvoicedDiscount)
+    );
+
+    if (isFinalDeliveryBatch) {
+      batchDiscountAmount = Math.min(batchSubtotal, remainingAllowedDiscount);
+      const financials = computeDocumentFinancials({
+        grossSubtotal: batchSubtotal,
+        globalDiscountPercent: orderDiscountPct,
+        vatRate,
+        overrideDiscountAmount: batchDiscountAmount,
+      });
+      vatAmount = financials.vatAmount;
+      batchTotal = financials.grandTotal;
+
+      // Reconcile ±$0.05 rounding delta so cumulative invoice TTC matches order.total
+      const remainingOrderTotal = roundToTwoDecimals(order.total - prevInvoicedTotal);
+      if (Math.abs(batchTotal - remainingOrderTotal) <= 0.05 && remainingOrderTotal >= 0) {
+        vatAmount = roundToTwoDecimals(Math.max(0, remainingOrderTotal - financials.netSubtotal));
+        batchTotal = remainingOrderTotal;
+      }
+    } else {
+      const rawBatchDiscount = roundToTwoDecimals(batchSubtotal * (orderDiscountPct / 100));
+      batchDiscountAmount = Math.min(batchSubtotal, remainingAllowedDiscount, rawBatchDiscount);
+      const financials = computeDocumentFinancials({
+        grossSubtotal: batchSubtotal,
+        globalDiscountPercent: orderDiscountPct,
+        vatRate,
+        overrideDiscountAmount: batchDiscountAmount,
+      });
+      vatAmount = financials.vatAmount;
+      batchTotal = financials.grandTotal;
+    }
+  } else {
+    const financials = computeDocumentFinancials({
+      grossSubtotal: batchSubtotal,
+      globalDiscountPercent: 0,
+      vatRate,
+    });
+    vatAmount = financials.vatAmount;
+    batchTotal = financials.grandTotal;
+  }
 
   const currentYear = new Date().getFullYear();
 
@@ -433,34 +506,72 @@ export async function createDeliveryBatch(data: {
   dueDate.setDate(dueDate.getDate() + dueDays);
   const deliveryDate = data.deliveryDate || new Date().toISOString().split("T")[0];
 
-  // 6. Create Invoice Header
-  const invoiceRows = await sql`
-    INSERT INTO invoices (
-      invoice_number, client_id, order_id, quotation_id,
-      issue_date, due_date, status, currency,
-      subtotal, vat_rate, vat_amount, total,
-      paid_amount, balance_due, notes, created_by
-    )
-    VALUES (
-      ${invoiceNumber},
-      ${order.clientId},
-      ${order.id},
-      ${order.quotationId},
-      ${deliveryDate},
-      ${dueDate.toISOString().split("T")[0]},
-      'ISSUED',
-      ${order.currency},
-      ${batchSubtotal},
-      ${vatRate},
-      ${vatAmount},
-      ${batchTotal},
-      0.00,
-      ${batchTotal},
-      ${data.notes?.trim() || `Facturation associée au Bon de Livraison ${blNumber}`},
-      ${data.userId}
-    )
-    RETURNING id;
-  `;
+  // 6. Create Invoice Header (with fallback if migration 008 columns not yet applied)
+  let invoiceRows;
+  try {
+    invoiceRows = await sql`
+      INSERT INTO invoices (
+        invoice_number, client_id, order_id, quotation_id,
+        issue_date, due_date, status, currency,
+        subtotal, global_discount_percent, global_discount_amount,
+        vat_rate, vat_amount, total,
+        paid_amount, balance_due, notes, created_by
+      )
+      VALUES (
+        ${invoiceNumber},
+        ${order.clientId},
+        ${order.id},
+        ${order.quotationId},
+        ${deliveryDate},
+        ${dueDate.toISOString().split("T")[0]},
+        'ISSUED',
+        ${order.currency},
+        ${batchSubtotal},
+        ${orderDiscountPct},
+        ${batchDiscountAmount},
+        ${vatRate},
+        ${vatAmount},
+        ${batchTotal},
+        0.00,
+        ${batchTotal},
+        ${data.notes?.trim() || `Facturation associée au Bon de Livraison ${blNumber}`},
+        ${data.userId}
+      )
+      RETURNING id;
+    `;
+  } catch (err: unknown) {
+    const dbErr = err as { code?: string; message?: string };
+    const isMissingMigrationCol =
+      dbErr?.code === "42703" || Boolean(dbErr?.message?.includes("global_discount_"));
+    if (!isMissingMigrationCol) throw err;
+    invoiceRows = await sql`
+      INSERT INTO invoices (
+        invoice_number, client_id, order_id, quotation_id,
+        issue_date, due_date, status, currency,
+        subtotal, vat_rate, vat_amount, total,
+        paid_amount, balance_due, notes, created_by
+      )
+      VALUES (
+        ${invoiceNumber},
+        ${order.clientId},
+        ${order.id},
+        ${order.quotationId},
+        ${deliveryDate},
+        ${dueDate.toISOString().split("T")[0]},
+        'ISSUED',
+        ${order.currency},
+        ${batchSubtotal},
+        ${vatRate},
+        ${vatAmount},
+        ${batchTotal},
+        0.00,
+        ${batchTotal},
+        ${data.notes?.trim() || `Facturation associée au Bon de Livraison ${blNumber}`},
+        ${data.userId}
+      )
+      RETURNING id;
+    `;
+  }
   const invoiceId = invoiceRows[0].id as string;
 
   // 7. Create Invoice Items (with compatibility fallback if migration 005 columns not yet present)

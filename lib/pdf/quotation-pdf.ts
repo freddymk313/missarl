@@ -518,7 +518,9 @@ export async function generateQuotationPdf(
 
   const PAGE1_BOTTOM_LIMIT = 59.78;
   const PAGE_CONT_TOP_Y = 787.32;
-  const TOTALS_SECTION_HEIGHT = 18 * 3 + 40;
+  const hasDiscountPrecheck =
+    (data.globalDiscountPercent ?? 0) > 0 || (data.globalDiscountAmount ?? 0) > 0;
+  const TOTALS_SECTION_HEIGHT = 18 * (hasDiscountPrecheck ? 5 : 3) + 40;
 
   const BRAND_IMG_MAX_W = COL_W.brand - 6;
   const BRAND_IMG_MAX_H = 160.0;
@@ -800,9 +802,14 @@ export async function generateQuotationPdf(
   const totRowH = 18.0;
   const totX = COL_X.total;
   const totW = COL_W.total;
-  const totalsBottom = currentY - totRowH * 3;
+  const discountPct = data.globalDiscountPercent ?? 0;
+  const discountAmt = data.globalDiscountAmount ?? 0;
+  const hasDiscount = discountPct > 0 || discountAmt > 0;
+  const totalRowsCount = hasDiscount ? 5 : 3;
+  const totalsBottom = currentY - totRowH * totalRowsCount;
+  const PALE_PEACH: RGB = rgb(0.988, 0.894, 0.839);
 
-  // Row 1: Sub Total
+  // Row 1: Sub Total (Gross)
   const subY = currentY - totRowH;
   currentPage.drawRectangle({
     x: totX,
@@ -830,8 +837,84 @@ export async function generateQuotationPdf(
     color: BLACK,
   });
 
-  // Row 2: VAT
-  const vatY = subY - totRowH;
+  let prevRowY = subY;
+
+  if (hasDiscount) {
+    // Row 2: DISCOUNT X%
+    const discY = prevRowY - totRowH;
+    currentPage.drawRectangle({
+      x: totX,
+      y: discY,
+      width: totW,
+      height: totRowH,
+      color: PALE_PEACH,
+    });
+    const discLabel = `DISCOUNT ${Number.isInteger(discountPct) ? discountPct : discountPct.toFixed(2)}%`;
+    const discLabelW = fontRegular.widthOfTextAtSize(discLabel, 8.04);
+    currentPage.drawText(discLabel, {
+      x: totX - discLabelW - 4,
+      y: discY + 5.2,
+      size: 8.04,
+      font: fontRegular,
+      color: RED_TEXT,
+    });
+    const discValStr = `-${formatCurrency(discountAmt)}`;
+    const discValW = fontRegular.widthOfTextAtSize(discValStr, 8.04);
+    currentPage.drawText(discValStr, {
+      x: totX + totW - discValW - 3,
+      y: discY + 5.2,
+      size: 8.04,
+      font: fontRegular,
+      color: RED_TEXT,
+    });
+    currentPage.drawRectangle({
+      x: totX,
+      y: discY,
+      width: totW,
+      height: BORDER_WIDTH,
+      color: BLACK,
+    });
+
+    // Row 3: Net Sub Total
+    const netY = discY - totRowH;
+    currentPage.drawRectangle({
+      x: totX,
+      y: netY,
+      width: totW,
+      height: totRowH,
+      color: WHITE,
+    });
+    const netLabel = "Net Sub Total";
+    const netLabelW = fontRegular.widthOfTextAtSize(netLabel, 8.04);
+    currentPage.drawText(netLabel, {
+      x: totX - netLabelW - 4,
+      y: netY + 5.2,
+      size: 8.04,
+      font: fontRegular,
+      color: BLACK,
+    });
+    const netVal = Math.round((data.subtotal - discountAmt) * 100) / 100;
+    const netValStr = formatCurrency(netVal);
+    const netValW = fontRegular.widthOfTextAtSize(netValStr, 8.04);
+    currentPage.drawText(netValStr, {
+      x: totX + totW - netValW - 3,
+      y: netY + 5.2,
+      size: 8.04,
+      font: fontRegular,
+      color: BLACK,
+    });
+    currentPage.drawRectangle({
+      x: totX,
+      y: netY,
+      width: totW,
+      height: BORDER_WIDTH,
+      color: BLACK,
+    });
+    prevRowY = netY;
+  }
+
+  // VAT Row
+  const vatY = prevRowY - totRowH;
   currentPage.drawRectangle({
     x: totX,
     y: vatY,
@@ -858,7 +941,7 @@ export async function generateQuotationPdf(
     color: BLACK,
   });
 
-  // Row 3: GRAND TOTAL
+  // GRAND TOTAL Row
   const grandY = vatY - totRowH;
   currentPage.drawRectangle({
     x: totX,
@@ -912,14 +995,14 @@ export async function generateQuotationPdf(
     x: totX,
     y: grandY,
     width: BORDER_WIDTH,
-    height: totRowH * 3,
+    height: totRowH * totalRowsCount,
     color: BLACK,
   });
   currentPage.drawRectangle({
     x: RIGHT_EDGE - BORDER_WIDTH,
     y: grandY,
     width: BORDER_WIDTH,
-    height: totRowH * 3,
+    height: totRowH * totalRowsCount,
     color: BLACK,
   });
 

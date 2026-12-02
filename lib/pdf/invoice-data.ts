@@ -43,6 +43,8 @@ export interface InvoicePdfData {
   status: string;
   lines: InvoiceLineForPdf[];
   subtotal: number;
+  globalDiscountPercent: number;
+  globalDiscountAmount: number;
   vatRate: number;
   vatAmount: number;
   total: number;
@@ -95,6 +97,8 @@ export async function getInvoicePdfData(invoiceId: string): Promise<InvoicePdfDa
     status: record.status,
     lines,
     subtotal: record.subtotal,
+    globalDiscountPercent: record.globalDiscountPercent ?? 0,
+    globalDiscountAmount: record.globalDiscountAmount ?? 0,
     vatRate: record.vatRate,
     vatAmount: record.vatAmount,
     total: record.total,

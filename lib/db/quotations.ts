@@ -5,6 +5,13 @@
 import { sql } from "@/lib/db";
 import { getNextQuotationReference } from "@/lib/db/clients";
 import { logAudit } from "@/lib/db/audit";
+import {
+  computeDocumentFinancials,
+  isQuotationEditable,
+  validateGlobalDiscountPercent,
+} from "@/lib/quotation-utils";
+
+export { isQuotationEditable };
 
 export interface QuotationLineItem {
   id?: string;
@@ -46,9 +53,12 @@ export interface QuotationRecord {
   currency: string;
   defaultCommissionPercent?: number;
   subtotal: number;
+  globalDiscountPercent?: number;
+  globalDiscountAmount?: number;
   vatRate: number;
   vatAmount: number;
   total: number;
+  sourceQuotationId?: string | null;
   paymentTerms: string | null;
   deliveryLeadTime: string | null;
   notes: string | null;
@@ -88,9 +98,12 @@ export async function getQuotations(options?: {
       q.currency,
       COALESCE((to_jsonb(q)->>'default_commission_percent')::float, 0.0) as "defaultCommissionPercent",
       q.subtotal::float as subtotal,
+      COALESCE((to_jsonb(q)->>'global_discount_percent')::float, 0.0) as "globalDiscountPercent",
+      COALESCE((to_jsonb(q)->>'global_discount_amount')::float, 0.0) as "globalDiscountAmount",
       q.vat_rate::float as "vatRate",
       q.vat_amount::float as "vatAmount",
       q.total::float as total,
+      (to_jsonb(q)->>'source_quotation_id')::uuid as "sourceQuotationId",
       q.payment_terms as "paymentTerms",
       q.delivery_lead_time as "deliveryLeadTime",
       q.notes,
@@ -219,9 +232,12 @@ export async function getQuotationsPaginated(
       q.currency,
       COALESCE((to_jsonb(q)->>'default_commission_percent')::float, 0.0) as "defaultCommissionPercent",
       q.subtotal::float as subtotal,
+      COALESCE((to_jsonb(q)->>'global_discount_percent')::float, 0.0) as "globalDiscountPercent",
+      COALESCE((to_jsonb(q)->>'global_discount_amount')::float, 0.0) as "globalDiscountAmount",
       q.vat_rate::float as "vatRate",
       q.vat_amount::float as "vatAmount",
       q.total::float as total,
+      (to_jsonb(q)->>'source_quotation_id')::uuid as "sourceQuotationId",
       q.payment_terms as "paymentTerms",
       q.delivery_lead_time as "deliveryLeadTime",
       q.notes,
@@ -295,9 +311,12 @@ export async function getQuotationById(id: string): Promise<QuotationRecord | nu
       q.currency,
       COALESCE((to_jsonb(q)->>'default_commission_percent')::float, 0.0) as "defaultCommissionPercent",
       q.subtotal::float as subtotal,
+      COALESCE((to_jsonb(q)->>'global_discount_percent')::float, 0.0) as "globalDiscountPercent",
+      COALESCE((to_jsonb(q)->>'global_discount_amount')::float, 0.0) as "globalDiscountAmount",
       q.vat_rate::float as "vatRate",
       q.vat_amount::float as "vatAmount",
       q.total::float as total,
+      (to_jsonb(q)->>'source_quotation_id')::uuid as "sourceQuotationId",
       q.payment_terms as "paymentTerms",
       q.delivery_lead_time as "deliveryLeadTime",
       q.notes,
@@ -364,6 +383,7 @@ export async function createQuotation(data: {
   clientRfqNumber?: string;
   validityDays?: number;
   vatRate?: number;
+  globalDiscountPercent?: number;
   paymentTerms?: string;
   deliveryLeadTime?: string;
   notes?: string;
@@ -462,8 +482,16 @@ export async function createQuotation(data: {
 
   subtotal = Math.round(subtotal * 100) / 100;
   const vatRate = data.vatRate ?? 16;
-  const vatAmount = Math.round(subtotal * (vatRate / 100) * 100) / 100;
-  const total = Math.round((subtotal + vatAmount) * 100) / 100;
+  const validatedDiscountPct = validateGlobalDiscountPercent(data.globalDiscountPercent);
+  const financials = computeDocumentFinancials({
+    grossSubtotal: subtotal,
+    globalDiscountPercent: validatedDiscountPct,
+    vatRate,
+  });
+  const globalDiscountPercent = financials.globalDiscountPercent;
+  const globalDiscountAmount = financials.globalDiscountAmount;
+  const vatAmount = financials.vatAmount;
+  const total = financials.grandTotal;
 
   // 2. Reference generation — validate manual reference or auto-generate from DB counter
   let reference: string;
@@ -556,14 +584,16 @@ export async function createQuotation(data: {
   const validityDate = new Date();
   validityDate.setDate(validityDate.getDate() + validityDays);
 
-  // 3. Insert header (with fallback if default_commission_percent column is pending migration)
+  // 3. Insert header (with fallback if default_commission_percent / global_discount_* columns are pending migration)
   let quoteRows;
   try {
     quoteRows = await sql`
       INSERT INTO quotations (
         client_id, doc_type, client_rfq_number, internal_reference,
         sequence_number, year, document_date, validity_date,
-        status, currency, default_commission_percent, subtotal, vat_rate, vat_amount, total,
+        status, currency, default_commission_percent, subtotal,
+        global_discount_percent, global_discount_amount,
+        vat_rate, vat_amount, total,
         payment_terms, delivery_lead_time, notes, created_by
       )
       VALUES (
@@ -579,6 +609,8 @@ export async function createQuotation(data: {
         'USD',
         ${defaultCommission},
         ${subtotal},
+        ${globalDiscountPercent},
+        ${globalDiscountAmount},
         ${vatRate},
         ${vatAmount},
         ${total},
@@ -591,10 +623,11 @@ export async function createQuotation(data: {
     `;
   } catch (err: unknown) {
     const dbErr = err as { code?: string; constraint?: string; message?: string };
-    const isMissingCommissionCol =
+    const isMissingMigrationCol =
       dbErr?.code === "42703" ||
-      Boolean(dbErr?.message?.includes("default_commission_percent"));
-    if (!isMissingCommissionCol) {
+      Boolean(dbErr?.message?.includes("default_commission_percent")) ||
+      Boolean(dbErr?.message?.includes("global_discount_"));
+    if (!isMissingMigrationCol) {
       if (
         dbErr?.code === "23505" ||
         dbErr?.constraint === "uq_quotation_client_ref"
@@ -745,9 +778,7 @@ export async function createQuotation(data: {
   return created!;
 }
 
-// ── Eligibility helper (shared by DB layer and server actions) ────────────────
-import { isQuotationEditable } from "@/lib/quotation-utils";
-export { isQuotationEditable };
+// ── Eligibility helper (imported & re-exported at top of file) ────────────────
 
 export async function checkQuotationEligibility(
   quotationId: string,
@@ -810,6 +841,7 @@ export async function updateQuotation(data: {
   clientRfqNumber?: string;
   validityDays?: number;
   vatRate?: number;
+  globalDiscountPercent?: number;
   paymentTerms?: string;
   deliveryLeadTime?: string;
   notes?: string;
@@ -958,8 +990,20 @@ export async function updateQuotation(data: {
 
   subtotal = Math.round(subtotal * 100) / 100;
   const vatRate = data.vatRate ?? current.vatRate ?? 16;
-  const vatAmount = Math.round(subtotal * (vatRate / 100) * 100) / 100;
-  const total = Math.round((subtotal + vatAmount) * 100) / 100;
+  const validatedDiscountPct = validateGlobalDiscountPercent(
+    data.globalDiscountPercent !== undefined
+      ? data.globalDiscountPercent
+      : (current.globalDiscountPercent ?? 0)
+  );
+  const financials = computeDocumentFinancials({
+    grossSubtotal: subtotal,
+    globalDiscountPercent: validatedDiscountPct,
+    vatRate,
+  });
+  const globalDiscountPercent = financials.globalDiscountPercent;
+  const globalDiscountAmount = financials.globalDiscountAmount;
+  const vatAmount = financials.vatAmount;
+  const total = financials.grandTotal;
 
   // 6. Determine new validity date
   const validityDays = data.validityDays ?? 30;
@@ -982,6 +1026,8 @@ export async function updateQuotation(data: {
         status                 = ${newStatus},
         default_commission_percent = ${defaultCommission},
         subtotal               = ${subtotal},
+        global_discount_percent = ${globalDiscountPercent},
+        global_discount_amount  = ${globalDiscountAmount},
         vat_rate               = ${vatRate},
         vat_amount             = ${vatAmount},
         total                  = ${total},
@@ -1138,6 +1184,107 @@ export async function updateQuotation(data: {
 
   const updated = await getQuotationById(data.quotationId);
   return updated!;
+}
+
+// ── Validated Quotation Revision Workflow ───────────────────────────────────
+
+export async function createQuotationRevision(
+  sourceQuotationId: string,
+  userId: string
+): Promise<QuotationRecord> {
+  const source = await getQuotationById(sourceQuotationId);
+  if (!source) {
+    throw new Error("Devis source introuvable.");
+  }
+
+  if (source.status !== "VALIDATED") {
+    throw new Error(
+      "Seuls les devis validés peuvent faire l'objet d'une révision."
+    );
+  }
+
+  if (!source.items || source.items.length === 0) {
+    throw new Error("Le devis source ne contient aucun article.");
+  }
+
+  // Downstream protection: never create a revision if a PO or invoice already exists
+  const dependentOrders = await sql`
+    SELECT id FROM orders WHERE quotation_id = ${sourceQuotationId} LIMIT 1
+  `;
+  if (dependentOrders.length > 0) {
+    throw new Error(
+      "Ce devis a déjà un bon de commande associé. Impossible de créer une révision."
+    );
+  }
+
+  const dependentInvoices = await sql`
+    SELECT id FROM invoices WHERE quotation_id = ${sourceQuotationId} LIMIT 1
+  `;
+  if (dependentInvoices.length > 0) {
+    throw new Error(
+      "Ce devis a déjà une facture associée. Impossible de créer une révision."
+    );
+  }
+
+  const created = await createQuotation({
+    clientId: source.clientId,
+    docType: source.docType,
+    clientRfqNumber: source.clientRfqNumber ?? undefined,
+    validityDays: 30,
+    vatRate: source.vatRate,
+    globalDiscountPercent: source.globalDiscountPercent ?? 0,
+    paymentTerms: source.paymentTerms ?? undefined,
+    deliveryLeadTime: source.deliveryLeadTime ?? undefined,
+    notes: source.notes ?? undefined,
+    defaultCommissionPercent: source.defaultCommissionPercent ?? 0,
+    items: source.items.map((it) => ({
+      itemId: it.itemId ?? undefined,
+      brand: it.brand ?? null,
+      brandImageUrl: it.brandImageUrl ?? null,
+      supplierOfferId: it.supplierOfferId ?? null,
+      description: it.description,
+      unit: it.unit,
+      quantity: it.quantity,
+      unitPrice: it.unitPrice,
+      discountPercent: it.discountPercent ?? 0,
+      supplierPriceSnapshot: it.supplierPriceSnapshot ?? null,
+      supplierCurrencySnapshot: it.supplierCurrencySnapshot ?? null,
+      supplierVatIncludedSnapshot: it.supplierVatIncludedSnapshot ?? null,
+      supplierVatRateSnapshot: it.supplierVatRateSnapshot ?? null,
+      exchangeRateSnapshot: it.exchangeRateSnapshot ?? null,
+      baseCostUsdSnapshot: it.baseCostUsdSnapshot ?? null,
+      commissionPercent: it.commissionPercentSnapshot ?? null,
+      commissionAmount: it.commissionAmountSnapshot ?? null,
+    })),
+    userId,
+  });
+
+  // Link revision to source quotation if migration 008 column is present
+  try {
+    await sql`
+      UPDATE quotations
+      SET source_quotation_id = ${sourceQuotationId}
+      WHERE id = ${created.id}
+    `;
+  } catch {
+    // Ignore if migration 008 not yet applied
+  }
+
+  await logAudit({
+    userId,
+    action: "QUOTATION_REVISION_CREATED",
+    entityType: "QUOTATION",
+    entityId: created.id,
+    details: {
+      sourceQuotationId,
+      sourceReference: source.internalReference,
+      revisionReference: created.internalReference,
+      clientId: source.clientId,
+    },
+  });
+
+  const full = await getQuotationById(created.id);
+  return full!;
 }
 
 export async function updateQuotationStatus(

@@ -35,6 +35,8 @@ export interface OrderRecord {
   status: "PENDING" | "CONFIRMED" | "PARTIALLY_DELIVERED" | "COMPLETED" | "CANCELLED";
   currency: string;
   subtotal: number;
+  globalDiscountPercent?: number;
+  globalDiscountAmount?: number;
   vatRate: number;
   vatAmount: number;
   total: number;
@@ -71,6 +73,8 @@ export async function getOrders(options?: {
       o.status,
       o.currency,
       o.subtotal::float as subtotal,
+      COALESCE((to_jsonb(o)->>'global_discount_percent')::float, 0.0) as "globalDiscountPercent",
+      COALESCE((to_jsonb(o)->>'global_discount_amount')::float, 0.0) as "globalDiscountAmount",
       o.vat_rate::float as "vatRate",
       o.vat_amount::float as "vatAmount",
       o.total::float as total,
@@ -114,6 +118,8 @@ export async function getOrderById(id: string): Promise<OrderRecord | null> {
       o.status,
       o.currency,
       o.subtotal::float as subtotal,
+      COALESCE((to_jsonb(o)->>'global_discount_percent')::float, 0.0) as "globalDiscountPercent",
+      COALESCE((to_jsonb(o)->>'global_discount_amount')::float, 0.0) as "globalDiscountAmount",
       o.vat_rate::float as "vatRate",
       o.vat_amount::float as "vatAmount",
       o.total::float as total,
@@ -212,91 +218,27 @@ export async function createOrderFromQuotation(data: {
     throw new Error("Le devis ne contient aucune ligne.");
   }
 
-  // 2. Determine accepted lines and quantities
-  interface PreparedOrderItem {
-    quotationItemId: string | null;
-    itemId: string | null;
-    lineNumber: number;
-    description: string;
-    unit: string;
-    brand: string | null;
-    quantity: number;
-    unitPrice: number;
-    discountPercent: number;
-    lineSubtotal: number;
-  }
+  // 2. Always inherit all items and full quantities from the finalized quotation
+  const itemsToInsert = quote.items.map((item) => ({
+    quotationItemId: item.id || null,
+    itemId: item.itemId || null,
+    lineNumber: item.lineNumber,
+    description: item.description,
+    unit: item.unit,
+    brand: item.brand || null,
+    quantity: item.quantity,
+    unitPrice: item.unitPrice,
+    discountPercent: item.discountPercent || 0,
+    lineSubtotal: item.lineSubtotal,
+  }));
 
-  const itemsToInsert: PreparedOrderItem[] = [];
-
-  if (data.selectedItems && data.selectedItems.length > 0) {
-    const quoteItemMap = new Map((quote.items || []).map((it) => [it.id || "", it]));
-    const seenQuoteItemIds = new Set<string>();
-
-    for (const sel of data.selectedItems) {
-      if (seenQuoteItemIds.has(sel.quotationItemId)) {
-        throw new Error("Ligne d'article dupliquée dans l'acceptation du bon de commande.");
-      }
-      seenQuoteItemIds.add(sel.quotationItemId);
-
-      const quoteItem = quoteItemMap.get(sel.quotationItemId);
-      if (!quoteItem) {
-        throw new Error(`La ligne de devis ${sel.quotationItemId} est introuvable sur le devis.`);
-      }
-
-      const qty = Number(sel.quantity);
-      if (isNaN(qty) || qty <= 0) {
-        throw new Error(`Quantité acceptée invalide pour l'article ${quoteItem.lineNumber}.`);
-      }
-
-      if (qty > quoteItem.quantity + 0.0001) {
-        throw new Error(
-          `La quantité acceptée (${qty}) ne peut pas dépasser la quantité devisée (${quoteItem.quantity}) pour l'article ${quoteItem.lineNumber}.`
-        );
-      }
-
-      const discount = quoteItem.discountPercent || 0;
-      const lineSubtotal = Math.round(qty * quoteItem.unitPrice * (1 - discount / 100) * 100) / 100;
-
-      itemsToInsert.push({
-        quotationItemId: quoteItem.id || null,
-        itemId: quoteItem.itemId || null,
-        lineNumber: quoteItem.lineNumber,
-        description: quoteItem.description,
-        unit: quoteItem.unit,
-        brand: quoteItem.brand || null,
-        quantity: qty,
-        unitPrice: quoteItem.unitPrice,
-        discountPercent: discount,
-        lineSubtotal,
-      });
-    }
-  } else {
-    // Default: accept all quotation lines at full quantity
-    for (const item of quote.items) {
-      itemsToInsert.push({
-        quotationItemId: item.id || null,
-        itemId: item.itemId || null,
-        lineNumber: item.lineNumber,
-        description: item.description,
-        unit: item.unit,
-        brand: item.brand || null,
-        quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        discountPercent: item.discountPercent || 0,
-        lineSubtotal: item.lineSubtotal,
-      });
-    }
-  }
-
-  if (itemsToInsert.length === 0) {
-    throw new Error("Veuillez sélectionner au moins un article accepté pour créer la commande.");
-  }
-
-  // Calculate order subtotal and VAT
-  const subtotal = Math.round(itemsToInsert.reduce((sum, it) => sum + it.lineSubtotal, 0) * 100) / 100;
+  // Inherit exact commercial totals & global discount from the finalized quotation (no double-discount)
+  const subtotal = quote.subtotal;
+  const globalDiscountPercent = quote.globalDiscountPercent ?? 0;
+  const globalDiscountAmount = quote.globalDiscountAmount ?? 0;
   const vatRate = quote.vatRate ?? 16.0;
-  const vatAmount = Math.round(subtotal * (vatRate / 100) * 100) / 100;
-  const total = Math.round((subtotal + vatAmount) * 100) / 100;
+  const vatAmount = quote.vatAmount;
+  const total = quote.total;
 
   // 3. Concurrency-safe sequential order numbering
   const currentYear = new Date().getFullYear();
@@ -321,31 +263,66 @@ export async function createOrderFromQuotation(data: {
     orderNumber = `${String(nextSeq).padStart(3, "0")}/${yearCode}/BC`;
   }
 
-  // 4. Insert order header
-  const orderRows = await sql`
-    INSERT INTO orders (
-      order_number, client_id, quotation_id, client_po_number,
-      po_date, expected_delivery_date, status, currency,
-      subtotal, vat_rate, vat_amount, total, notes, created_by
-    )
-    VALUES (
-      ${orderNumber},
-      ${quote.clientId},
-      ${quote.id},
-      ${data.clientPoNumber.trim()},
-      CURRENT_DATE,
-      ${data.expectedDeliveryDate || null},
-      'CONFIRMED',
-      ${quote.currency},
-      ${subtotal},
-      ${vatRate},
-      ${vatAmount},
-      ${total},
-      ${data.notes?.trim() || null},
-      ${data.userId}
-    )
-    RETURNING id;
-  `;
+  // 4. Insert order header (with fallback if migration 008 columns not yet applied)
+  let orderRows;
+  try {
+    orderRows = await sql`
+      INSERT INTO orders (
+        order_number, client_id, quotation_id, client_po_number,
+        po_date, expected_delivery_date, status, currency,
+        subtotal, global_discount_percent, global_discount_amount,
+        vat_rate, vat_amount, total, notes, created_by
+      )
+      VALUES (
+        ${orderNumber},
+        ${quote.clientId},
+        ${quote.id},
+        ${data.clientPoNumber.trim()},
+        CURRENT_DATE,
+        ${data.expectedDeliveryDate || null},
+        'CONFIRMED',
+        ${quote.currency},
+        ${subtotal},
+        ${globalDiscountPercent},
+        ${globalDiscountAmount},
+        ${vatRate},
+        ${vatAmount},
+        ${total},
+        ${data.notes?.trim() || null},
+        ${data.userId}
+      )
+      RETURNING id;
+    `;
+  } catch (err: unknown) {
+    const dbErr = err as { code?: string; message?: string };
+    const isMissingMigrationCol =
+      dbErr?.code === "42703" || Boolean(dbErr?.message?.includes("global_discount_"));
+    if (!isMissingMigrationCol) throw err;
+    orderRows = await sql`
+      INSERT INTO orders (
+        order_number, client_id, quotation_id, client_po_number,
+        po_date, expected_delivery_date, status, currency,
+        subtotal, vat_rate, vat_amount, total, notes, created_by
+      )
+      VALUES (
+        ${orderNumber},
+        ${quote.clientId},
+        ${quote.id},
+        ${data.clientPoNumber.trim()},
+        CURRENT_DATE,
+        ${data.expectedDeliveryDate || null},
+        'CONFIRMED',
+        ${quote.currency},
+        ${subtotal},
+        ${vatRate},
+        ${vatAmount},
+        ${total},
+        ${data.notes?.trim() || null},
+        ${data.userId}
+      )
+      RETURNING id;
+    `;
+  }
 
   const orderId = orderRows[0].id as string;
 

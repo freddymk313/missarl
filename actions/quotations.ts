@@ -7,6 +7,7 @@ import {
   createQuotation,
   updateQuotation,
   updateQuotationStatus,
+  createQuotationRevision,
   getQuotationById,
   getQuotationsPaginated,
   getQuotationStats,
@@ -89,6 +90,7 @@ export async function createQuotationAction(payload: {
   clientRfqNumber?: string;
   validityDays?: number;
   vatRate?: number;
+  globalDiscountPercent?: number;
   paymentTerms?: string;
   deliveryLeadTime?: string;
   notes?: string;
@@ -132,6 +134,7 @@ export async function updateQuotationAction(payload: {
   clientRfqNumber?: string;
   validityDays?: number;
   vatRate?: number;
+  globalDiscountPercent?: number;
   paymentTerms?: string;
   deliveryLeadTime?: string;
   notes?: string;
@@ -203,6 +206,27 @@ export async function updateQuotationStatusAction(
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur de changement de statut.";
     return { success: false, error: message };
+  }
+}
+
+export async function createQuotationRevisionAction(quotationId: string) {
+  const session = await requireSession(["SUPER_ADMIN", "ADMIN"]);
+
+  if (!quotationId) {
+    return { success: false as const, error: "ID du devis manquant." };
+  }
+
+  try {
+    const revision = await createQuotationRevision(quotationId, session.id);
+    revalidatePath("/dashboard/quotes");
+    revalidatePath(`/dashboard/clients/${revision.clientId}`);
+    return { success: true as const, quotation: revision };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error
+        ? err.message
+        : "Erreur lors de la création de la révision.";
+    return { success: false as const, error: message };
   }
 }
 
