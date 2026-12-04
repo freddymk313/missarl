@@ -298,7 +298,7 @@ export function QuotationWizard({
     [selectedClient],
   );
 
-  // Reference Number REF N° — locked in edit mode, fetched from server in create mode
+  // Reference Number REF N° — locked in edit mode, fetched from server in create mode try to fix error
   const [internalRef, setInternalRef] = useState<string>(() => {
     if (isEdit && initialQuotation) {
       return initialQuotation.internalReference;
