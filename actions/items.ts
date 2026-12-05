@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
+import { validateCatalogBlobImageUrl } from "@/lib/blob";
 import { logAudit } from "@/lib/db/audit";
 import { parseUserNumber } from "@/lib/number-format";
 import {
@@ -121,6 +122,7 @@ export async function createItemAction(data: {
   supplyPrice?: number | null;
   quotedPrice?: number | null;
   vatIncluded?: boolean;
+  catalogImageUrl?: string | null;
   specs?: Record<string, string>;
   // Optional first supplier offer
   offer?: {
@@ -196,6 +198,15 @@ export async function createItemAction(data: {
         ? data.supplyPrice
         : (offerPrice !== null && offerPrice >= 0 ? offerPrice : null);
 
+    let normalizedCatalogImageUrl: string | null = null;
+    if (typeof data.catalogImageUrl === "string" && data.catalogImageUrl.trim().length > 0) {
+      const imgCheck = validateCatalogBlobImageUrl(data.catalogImageUrl);
+      if (!imgCheck.valid) {
+        return { success: false, error: imgCheck.error };
+      }
+      normalizedCatalogImageUrl = imgCheck.url;
+    }
+
     const item = await createItem({
       designation: data.designation,
       description: data.description,
@@ -206,6 +217,7 @@ export async function createItemAction(data: {
       supplyPrice: initialSupplyPrice,
       quotedPrice: data.quotedPrice,
       vatIncluded: data.vatIncluded,
+      catalogImageUrl: normalizedCatalogImageUrl,
       specs: data.specs,
     });
 
@@ -254,6 +266,7 @@ export async function createItemAction(data: {
     });
 
     revalidatePath("/dashboard/items");
+    revalidatePath("/dashboard/quotes/new");
     const fullItem = (await getItemById(item.id)) || item;
     return { success: true, item: fullItem };
   } catch (err: unknown) {
@@ -279,6 +292,7 @@ export async function updateItemAction(
     supplyPrice?: number | null;
     quotedPrice?: number | null;
     vatIncluded?: boolean;
+    catalogImageUrl?: string | null;
     specs?: Record<string, string>;
     isActive?: boolean;
   }
@@ -305,6 +319,19 @@ export async function updateItemAction(
       }
     }
 
+    let normalizedCatalogImageUrl: string | null | undefined = undefined;
+    if (data.catalogImageUrl !== undefined) {
+      if (data.catalogImageUrl === null || data.catalogImageUrl.trim() === "") {
+        normalizedCatalogImageUrl = null;
+      } else {
+        const imgCheck = validateCatalogBlobImageUrl(data.catalogImageUrl);
+        if (!imgCheck.valid) {
+          return { success: false, error: imgCheck.error };
+        }
+        normalizedCatalogImageUrl = imgCheck.url;
+      }
+    }
+
     const updated = await updateItem(itemId, {
       designation: data.designation,
       description: data.description,
@@ -315,6 +342,7 @@ export async function updateItemAction(
       supplyPrice: data.supplyPrice,
       quotedPrice: data.quotedPrice,
       vatIncluded: data.vatIncluded,
+      catalogImageUrl: normalizedCatalogImageUrl,
       specs: data.specs,
       isActive: data.isActive,
     });
@@ -330,6 +358,7 @@ export async function updateItemAction(
     });
 
     revalidatePath("/dashboard/items");
+    revalidatePath("/dashboard/quotes/new");
     const fullItem = (await getItemById(itemId)) || updated;
     return { success: true, item: fullItem };
   } catch (err: unknown) {

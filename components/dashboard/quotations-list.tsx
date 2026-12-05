@@ -632,7 +632,7 @@ export function QuotationsList({
       <DetailSheet
         isOpen={!!selectedQuote}
         onClose={() => setSelectedQuote(null)}
-        size="xl"
+        size="2xl"
         title={selectedQuote?.internalReference || "Quotation Details"}
         statusBadge={
           selectedQuote ? (

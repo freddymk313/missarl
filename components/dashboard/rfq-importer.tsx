@@ -415,6 +415,7 @@ export function RFQImporter({
               supplyPrice: c.item.supplyPrice,
               quotedPrice: c.item.quotedPrice,
               vatIncluded: false,
+              catalogImageUrl: null,
               specs: {},
               isActive: true,
               createdAt: nowIso,

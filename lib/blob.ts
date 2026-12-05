@@ -14,6 +14,7 @@ export type AllowedQuotationImageMimeType =
   (typeof ALLOWED_QUOTATION_IMAGE_MIME_TYPES)[number];
 
 export const QUOTATION_IMAGE_PATH_PREFIX = "quotation-line-images/";
+export const CATALOG_IMAGE_PATH_PREFIX = "catalog-item-images/";
 export const LOCAL_QUOTATION_IMAGE_ENDPOINT = "/api/quotations/line-image";
 
 export interface MockBlobEntry {
@@ -172,24 +173,13 @@ export function detectImageFormatFromBytes(
   return null;
 }
 
-/**
- * Validates that a quotation line image URL is either a valid local mock blob
- * endpoint URL or an allowed HTTPS blob URL.
- */
-export function validateQuotationBlobImageUrl(
-  rawUrl: string
+function validateHttpsBlobUrl(
+  rawUrl: string,
+  allowedPrefixes: readonly string[]
 ): { valid: true; url: string } | { valid: false; error: string } {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
     return { valid: false, error: "URL d'image vide." };
-  }
-
-  const mockPathname = extractMockBlobPathname(trimmed);
-  if (mockPathname) {
-    return {
-      valid: true,
-      url: `${LOCAL_QUOTATION_IMAGE_ENDPOINT}?path=${encodeURIComponent(mockPathname)}`,
-    };
   }
 
   const lower = trimmed.toLowerCase();
@@ -236,7 +226,10 @@ export function validateQuotationBlobImageUrl(
     };
   }
 
-  if (!parsed.pathname.startsWith(`/${QUOTATION_IMAGE_PATH_PREFIX}`)) {
+  const hasAllowedPrefix = allowedPrefixes.some((prefix) =>
+    parsed.pathname.startsWith(`/${prefix}`)
+  );
+  if (!hasAllowedPrefix) {
     return {
       valid: false,
       error: "Chemin d'image non autorisé.",
@@ -256,4 +249,41 @@ export function validateQuotationBlobImageUrl(
   }
 
   return { valid: true, url: parsed.toString() };
+}
+
+/**
+ * Validates that a catalogue item image URL is an allowed HTTPS Vercel Blob URL
+ * under catalog-item-images/.
+ */
+export function validateCatalogBlobImageUrl(
+  rawUrl: string
+): { valid: true; url: string } | { valid: false; error: string } {
+  return validateHttpsBlobUrl(rawUrl, [CATALOG_IMAGE_PATH_PREFIX]);
+}
+
+/**
+ * Validates that a quotation line image URL is either a valid legacy local mock
+ * blob endpoint URL or an allowed HTTPS blob URL under quotation-line-images/
+ * or catalog-item-images/.
+ */
+export function validateQuotationBlobImageUrl(
+  rawUrl: string
+): { valid: true; url: string } | { valid: false; error: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { valid: false, error: "URL d'image vide." };
+  }
+
+  const mockPathname = extractMockBlobPathname(trimmed);
+  if (mockPathname) {
+    return {
+      valid: true,
+      url: `${LOCAL_QUOTATION_IMAGE_ENDPOINT}?path=${encodeURIComponent(mockPathname)}`,
+    };
+  }
+
+  return validateHttpsBlobUrl(trimmed, [
+    QUOTATION_IMAGE_PATH_PREFIX,
+    CATALOG_IMAGE_PATH_PREFIX,
+  ]);
 }

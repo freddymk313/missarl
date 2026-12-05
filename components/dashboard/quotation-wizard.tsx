@@ -561,6 +561,7 @@ export function QuotationWizard({
           ...line,
           itemId: item.id,
           brand: item.brandName?.trim() || "",
+          brandImageUrl: item.catalogImageUrl ?? null,
           description: item.designation
             ? `${item.designation} — ${item.description}`
             : item.description,

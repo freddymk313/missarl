@@ -104,6 +104,7 @@ export interface ItemRecord {
   supplyPrice: number | null;
   quotedPrice?: number | null; // Reference/latest quoted price in USD
   vatIncluded?: boolean; // Whether associated supplier price includes VAT
+  catalogImageUrl: string | null;
   specs: Record<string, string>;
   isActive: boolean;
   createdAt: string;
@@ -260,6 +261,7 @@ type RawSearchRow = {
   supplyPrice: number | null;
   quotedPrice: number | null;
   vatIncluded: boolean;
+  catalogImageUrl: string | null;
   specs: Record<string, string>;
   isActive: boolean;
   createdAt: string;
@@ -304,6 +306,7 @@ async function mapAndAttachCheapestOffers(
       supplyPrice: row.supplyPrice != null ? Number(row.supplyPrice) : null,
       quotedPrice: row.quotedPrice != null ? Number(row.quotedPrice) : null,
       vatIncluded: Boolean(row.vatIncluded),
+      catalogImageUrl: row.catalogImageUrl ?? null,
       specs: row.specs ?? {},
       isActive: row.isActive,
       createdAt: row.createdAt,
@@ -426,6 +429,7 @@ export async function searchItemsPaginated(
               i.supply_price::float as "supplyPrice",
               (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
               COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+              NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
               i.specs,
               i.is_active as "isActive",
               i.created_at as "createdAt",
@@ -467,6 +471,7 @@ export async function searchItemsPaginated(
               i.supply_price::float as "supplyPrice",
               (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
               COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+              NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
               i.specs,
               i.is_active as "isActive",
               i.created_at as "createdAt",
@@ -570,6 +575,7 @@ export async function searchItemsPaginated(
       i.supply_price::float as "supplyPrice",
       (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
       COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+      NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
       i.specs,
       i.is_active as "isActive",
       i.created_at as "createdAt",
@@ -660,6 +666,7 @@ export async function searchItems(
           i.supply_price::float as "supplyPrice",
           (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
           COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+          NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
           i.specs,
           i.is_active as "isActive",
           i.created_at as "createdAt",
@@ -694,6 +701,7 @@ export async function searchItems(
           i.supply_price::float as "supplyPrice",
           (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
           COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+          NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
           i.specs,
           i.is_active as "isActive",
           i.created_at as "createdAt",
@@ -725,6 +733,7 @@ export async function searchItems(
           i.supply_price::float as "supplyPrice",
           (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
           COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+          NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
           i.specs,
           i.is_active as "isActive",
           i.created_at as "createdAt",
@@ -759,6 +768,7 @@ export async function searchItems(
           i.supply_price::float as "supplyPrice",
           (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
           COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+          NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
           i.specs,
           i.is_active as "isActive",
           i.created_at as "createdAt",
@@ -795,6 +805,7 @@ export async function searchItems(
           i.supply_price::float as "supplyPrice",
           (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
           COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+          NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
           i.specs,
           i.is_active as "isActive",
           i.created_at as "createdAt",
@@ -855,6 +866,7 @@ export async function searchItems(
           i.supply_price::float as "supplyPrice",
           (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
           COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+          NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
           i.specs,
           i.is_active as "isActive",
           i.created_at as "createdAt",
@@ -920,6 +932,7 @@ export async function getItemById(id: string): Promise<ItemRecord | null> {
       i.supply_price::float as "supplyPrice",
       (to_jsonb(i)->>'quoted_price')::numeric::float as "quotedPrice",
       COALESCE((to_jsonb(i)->>'vat_included')::boolean, FALSE) as "vatIncluded",
+      NULLIF(TRIM(to_jsonb(i)->>'catalog_image_url'), '') as "catalogImageUrl",
       i.specs,
       i.is_active as "isActive",
       i.created_at as "createdAt",
@@ -1010,19 +1023,24 @@ export async function createItem(data: {
   supplyPrice?: number | null;
   quotedPrice?: number | null;
   vatIncluded?: boolean;
+  catalogImageUrl?: string | null;
   specs?: Record<string, string>;
   isActive?: boolean;
 }): Promise<ItemRecord> {
   const mpnNorm = data.manufacturerPartNumber
     ? normalizeCode(data.manufacturerPartNumber)
     : null;
+  const normalizedCatalogImageUrl =
+    typeof data.catalogImageUrl === "string" && data.catalogImageUrl.trim().length > 0
+      ? data.catalogImageUrl.trim()
+      : null;
 
   let rows;
   try {
     rows = await sql`
       INSERT INTO items (
         unit, unit_code, designation, description, category_id, brand_id,
-        manufacturer_part_number, mpn_normalized, supply_price, quoted_price, vat_included, specs, is_active
+        manufacturer_part_number, mpn_normalized, supply_price, quoted_price, vat_included, catalog_image_url, specs, is_active
       )
       VALUES (
         ${data.unitCode || "EA"},
@@ -1036,6 +1054,7 @@ export async function createItem(data: {
         ${data.supplyPrice !== undefined && data.supplyPrice !== null ? data.supplyPrice : null},
         ${data.quotedPrice !== undefined && data.quotedPrice !== null ? data.quotedPrice : null},
         ${data.vatIncluded === true},
+        ${normalizedCatalogImageUrl},
         ${JSON.stringify(data.specs ?? {})}::jsonb,
         ${data.isActive !== false}
       )
@@ -1048,10 +1067,29 @@ export async function createItem(data: {
         supply_price::float as "supplyPrice",
         quoted_price::float as "quotedPrice",
         vat_included as "vatIncluded",
+        catalog_image_url as "catalogImageUrl",
         specs,
         is_active as "isActive", created_at as "createdAt", updated_at as "updatedAt"
     `;
-  } catch {
+  } catch (err: unknown) {
+    const dbErr = err as { code?: string; message?: string };
+    if (dbErr?.message?.includes("catalog_image_url")) {
+      throw new Error(
+        "Database migration 009 (catalog_image_url) has not been applied yet. Run `npm run db:migrate`."
+      );
+    }
+    const isMissingLegacyCols =
+      dbErr?.code === "42703" &&
+      (Boolean(dbErr?.message?.includes("quoted_price")) ||
+        Boolean(dbErr?.message?.includes("vat_included")));
+    if (!isMissingLegacyCols || normalizedCatalogImageUrl !== null) {
+      if (dbErr?.code === "42703" && normalizedCatalogImageUrl !== null) {
+        throw new Error(
+          "Database migration 009 (catalog_image_url) has not been applied yet. Run `npm run db:migrate`."
+        );
+      }
+      throw err;
+    }
     rows = await sql`
       INSERT INTO items (
         unit, unit_code, designation, description, category_id, brand_id,
@@ -1077,6 +1115,7 @@ export async function createItem(data: {
         mpn_normalized as "mpnNormalized",
         unit_code as "unitCode",
         supply_price::float as "supplyPrice",
+        NULL::text as "catalogImageUrl",
         specs,
         is_active as "isActive", created_at as "createdAt", updated_at as "updatedAt"
     `;
@@ -1085,6 +1124,7 @@ export async function createItem(data: {
   item.specs = item.specs ?? {};
   item.supplyPrice = item.supplyPrice != null ? Number(item.supplyPrice) : null;
   item.quotedPrice = item.quotedPrice != null ? Number(item.quotedPrice) : null;
+  item.catalogImageUrl = item.catalogImageUrl ?? null;
   return item;
 }
 
@@ -1104,6 +1144,7 @@ export async function updateItem(
     supplyPrice?: number | null;
     quotedPrice?: number | null;
     vatIncluded?: boolean;
+    catalogImageUrl?: string | null;
     specs?: Record<string, string>;
     isActive?: boolean;
   }
@@ -1124,6 +1165,7 @@ export async function updateItem(
         supply_price   = CASE WHEN ${data.supplyPrice !== undefined} THEN ${data.supplyPrice ?? null}::numeric ELSE supply_price END,
         quoted_price   = CASE WHEN ${data.quotedPrice !== undefined} THEN ${data.quotedPrice ?? null}::numeric ELSE quoted_price END,
         vat_included   = CASE WHEN ${data.vatIncluded !== undefined} THEN ${data.vatIncluded === true} ELSE vat_included END,
+        catalog_image_url = CASE WHEN ${data.catalogImageUrl !== undefined} THEN ${data.catalogImageUrl ?? null} ELSE catalog_image_url END,
         designation    = COALESCE(${data.designation?.trim() ?? null}, designation),
         description    = COALESCE(${data.description?.trim() ?? null}, description),
         category_id    = CASE WHEN ${data.categoryId !== undefined} THEN ${data.categoryId ?? null}::uuid ELSE category_id END,
@@ -1142,10 +1184,29 @@ export async function updateItem(
         supply_price::float as "supplyPrice",
         quoted_price::float as "quotedPrice",
         vat_included as "vatIncluded",
+        catalog_image_url as "catalogImageUrl",
         specs,
         is_active as "isActive", created_at as "createdAt", updated_at as "updatedAt"
     `;
-  } catch {
+  } catch (err: unknown) {
+    const dbErr = err as { code?: string; message?: string };
+    if (dbErr?.message?.includes("catalog_image_url")) {
+      throw new Error(
+        "Database migration 009 (catalog_image_url) has not been applied yet. Run `npm run db:migrate`."
+      );
+    }
+    const isMissingLegacyCols =
+      dbErr?.code === "42703" &&
+      (Boolean(dbErr?.message?.includes("quoted_price")) ||
+        Boolean(dbErr?.message?.includes("vat_included")));
+    if (!isMissingLegacyCols || data.catalogImageUrl !== undefined) {
+      if (dbErr?.code === "42703" && data.catalogImageUrl !== undefined) {
+        throw new Error(
+          "Database migration 009 (catalog_image_url) has not been applied yet. Run `npm run db:migrate`."
+        );
+      }
+      throw err;
+    }
     rows = await sql`
       UPDATE items SET
         unit           = CASE WHEN ${data.unitCode !== undefined} THEN ${data.unitCode ?? "EA"} ELSE unit END,
@@ -1167,6 +1228,7 @@ export async function updateItem(
         manufacturer_part_number as "manufacturerPartNumber",
         unit_code as "unitCode",
         supply_price::float as "supplyPrice",
+        NULL::text as "catalogImageUrl",
         specs,
         is_active as "isActive", created_at as "createdAt", updated_at as "updatedAt"
     `;
@@ -1174,6 +1236,7 @@ export async function updateItem(
   if (!rows || rows.length === 0) return null;
   const item = rows[0] as unknown as ItemRecord;
   item.specs = item.specs ?? {};
+  item.catalogImageUrl = item.catalogImageUrl ?? null;
   return item;
 }
 

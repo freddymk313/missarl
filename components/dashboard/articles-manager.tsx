@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import {
   Plus,
   Search,
@@ -21,6 +21,7 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
+  ImagePlus,
 } from "lucide-react";
 import {
   ItemRecord,
@@ -306,6 +307,11 @@ export function ArticlesManager({
   const [unitCode, setUnitCode] = useState("EA");
   const [supplyPrice, setSupplyPrice] = useState<number | null>(null);
   const [quotedPrice, setQuotedPrice] = useState<number | null>(null);
+  const [catalogImageUrl, setCatalogImageUrl] = useState<string | null>(null);
+  const [catalogImageTouched, setCatalogImageTouched] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState("");
+  const imageFileInputRef = useRef<HTMLInputElement | null>(null);
   const [supplyPriceValid, setSupplyPriceValid] = useState(true);
   const [quotedPriceValid, setQuotedPriceValid] = useState(true);
   const [specs, setSpecs] = useState<Record<string, string>>({});
@@ -368,6 +374,13 @@ export function ArticlesManager({
     setOfferValidUntil("");
     setOfferNotes("");
     setIncludeOffer(false);
+    setCatalogImageUrl(null);
+    setCatalogImageTouched(false);
+    setIsUploadingImage(false);
+    setImageUploadError("");
+    if (imageFileInputRef.current) {
+      imageFileInputRef.current.value = "";
+    }
     setFormError("");
   };
 
@@ -398,6 +411,13 @@ export function ArticlesManager({
     setSpecs(item.specs ?? {});
     setClientCodes([]);
     setIncludeOffer(false);
+    setCatalogImageUrl(item.catalogImageUrl ?? null);
+    setCatalogImageTouched(false);
+    setIsUploadingImage(false);
+    setImageUploadError("");
+    if (imageFileInputRef.current) {
+      imageFileInputRef.current.value = "";
+    }
     setFormError("");
     setModalOpen(true);
 
@@ -417,9 +437,78 @@ export function ArticlesManager({
         if (full.specs && Object.keys(full.specs).length > 0) {
           setSpecs(full.specs);
         }
+        setCatalogImageUrl((prev) =>
+          full.catalogImageUrl !== undefined ? (full.catalogImageUrl ?? null) : prev,
+        );
       }
     } catch {
       // Keep initial populated values
+    }
+  };
+
+  const handleCatalogImageUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setImageUploadError("");
+
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
+      setImageUploadError("Only JPEG and PNG images are supported.");
+      if (imageFileInputRef.current) {
+        imageFileInputRef.current.value = "";
+      }
+      return;
+    }
+
+    if (file.size > 4 * 1024 * 1024) {
+      setImageUploadError("Image size must not exceed 4 MB.");
+      if (imageFileInputRef.current) {
+        imageFileInputRef.current.value = "";
+      }
+      return;
+    }
+
+    setIsUploadingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const response = await fetch("/api/items/catalog-image", {
+        method: "POST",
+        body: formData,
+      });
+
+      const payload = (await response.json().catch(() => null)) as
+        | { url?: string; error?: string }
+        | null;
+
+      if (!response.ok || !payload?.url) {
+        setImageUploadError(
+          payload?.error || "Failed to upload product image.",
+        );
+        return;
+      }
+
+      setCatalogImageUrl(payload.url);
+      setCatalogImageTouched(true);
+    } catch {
+      setImageUploadError("Network error while uploading product image.");
+    } finally {
+      setIsUploadingImage(false);
+      if (imageFileInputRef.current) {
+        imageFileInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleRemoveCatalogImage = () => {
+    setCatalogImageUrl(null);
+    setCatalogImageTouched(true);
+    setImageUploadError("");
+    if (imageFileInputRef.current) {
+      imageFileInputRef.current.value = "";
     }
   };
 
@@ -486,6 +575,11 @@ export function ArticlesManager({
     e.preventDefault();
     setFormError("");
 
+    if (isUploadingImage) {
+      setFormError("Please wait for the product image upload to finish.");
+      return;
+    }
+
     if (!supplyPriceValid || !quotedPriceValid) {
       setFormError("Please fix invalid numeric inputs before saving.");
       return;
@@ -526,6 +620,7 @@ export function ArticlesManager({
           supplyPrice: supplyCheck.value,
           quotedPrice: quotedCheck.value,
           specs,
+          catalogImageUrl: catalogImageTouched ? catalogImageUrl : undefined,
         });
         if (!res.success) {
           setFormError(res.error || "Update failed.");
@@ -562,6 +657,7 @@ export function ArticlesManager({
           supplyPrice: effectiveSupplyPrice,
           quotedPrice: quotedCheck.value,
           specs,
+          catalogImageUrl: catalogImageUrl ?? undefined,
           clientCodes,
           offer:
             includeOffer && offerSupplierId && offerPrice !== null
@@ -886,14 +982,28 @@ export function ArticlesManager({
                     className="hover:bg-secondary/30 transition-colors cursor-pointer"
                   >
                     <td className="py-3 px-4 max-w-xs">
-                      <p className="font-semibold text-foreground line-clamp-1">
-                        {item.designation || item.description}
-                      </p>
-                      {item.matchBadge && item.matchBadge.type !== "FUZZY" && (
-                        <div className="mt-0.5">
-                          <MatchBadgeChip badge={item.matchBadge} />
+                      <div className="flex items-center gap-2.5">
+                        {item.catalogImageUrl && (
+                          <div className="h-8 w-8 shrink-0 rounded-lg border border-border bg-white p-0.5 overflow-hidden flex items-center justify-center">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={item.catalogImageUrl}
+                              alt={item.designation || item.description}
+                              className="h-full w-full object-contain"
+                            />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-semibold text-foreground line-clamp-1">
+                            {item.designation || item.description}
+                          </p>
+                          {item.matchBadge && item.matchBadge.type !== "FUZZY" && (
+                            <div className="mt-0.5">
+                              <MatchBadgeChip badge={item.matchBadge} />
+                            </div>
+                          )}
                         </div>
-                      )}
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       {item.categoryName ? (
@@ -1011,10 +1121,21 @@ export function ArticlesManager({
                 className="p-4 space-y-2.5 active:bg-secondary/40 transition-colors cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-foreground text-sm line-clamp-2">
-                      {item.designation || item.description}
-                    </p>
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {item.catalogImageUrl && (
+                      <div className="h-10 w-10 shrink-0 rounded-lg border border-border bg-white p-0.5 overflow-hidden flex items-center justify-center">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={item.catalogImageUrl}
+                          alt={item.designation || item.description}
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground text-sm line-clamp-2">
+                        {item.designation || item.description}
+                      </p>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
                       {item.categoryName && (
                         <span className="inline-block rounded-md bg-secondary px-2 py-0.5 text-[10px] font-bold text-foreground">
@@ -1031,6 +1152,7 @@ export function ArticlesManager({
                           • {item.manufacturerPartNumber}
                         </span>
                       )}
+                    </div>
                     </div>
                   </div>
                   {item.matchBadge && item.matchBadge.type !== "FUZZY" && (
@@ -1155,7 +1277,7 @@ export function ArticlesManager({
         isOpen={!!detailItem}
         onClose={() => setDetailItem(null)}
         title={detailItem?.skuRef || "Item Detail"}
-        size="xl"
+        size="2xl"
         statusBadge={
           detailItem ? (
             <span
@@ -1172,6 +1294,17 @@ export function ArticlesManager({
       >
         {detailItem && (
           <div className="space-y-5">
+            {detailItem.catalogImageUrl && (
+              <div className="rounded-xl border border-border bg-white p-3 flex items-center justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={detailItem.catalogImageUrl}
+                  alt={detailItem.designation || detailItem.description}
+                  className="max-h-48 w-auto object-contain"
+                />
+              </div>
+            )}
+
             {/* Designation */}
             <div>
               <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wide">
@@ -1510,6 +1643,71 @@ export function ArticlesManager({
                     className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
                   />
                 </div>
+              </div>
+              <div className="rounded-xl border border-border bg-secondary/20 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-bold text-foreground">
+                      Product Image
+                    </label>
+                    <p className="text-[11px] text-muted-foreground">
+                      JPEG or PNG, max 4 MB. Automatically reused on quotation lines.
+                    </p>
+                  </div>
+                  <input
+                    ref={imageFileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                    onChange={handleCatalogImageUpload}
+                    className="hidden"
+                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isUploadingImage}
+                      onClick={() => imageFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary disabled:opacity-60"
+                    >
+                      {isUploadingImage ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ImagePlus className="h-3.5 w-3.5" />
+                      )}
+                      {isUploadingImage
+                        ? "Uploading..."
+                        : catalogImageUrl
+                          ? "Replace"
+                          : "Upload Image"}
+                    </button>
+                    {catalogImageUrl && (
+                      <button
+                        type="button"
+                        disabled={isUploadingImage}
+                        onClick={handleRemoveCatalogImage}
+                        className="inline-flex items-center gap-1 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-60"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {catalogImageUrl && (
+                  <div className="rounded-lg border border-border bg-white p-2 flex items-center justify-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={catalogImageUrl}
+                      alt={designation || "Catalogue product preview"}
+                      className="max-h-36 w-auto object-contain"
+                    />
+                  </div>
+                )}
+                {imageUploadError && (
+                  <p className="text-xs font-medium text-destructive flex items-center gap-1.5">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                    {imageUploadError}
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
