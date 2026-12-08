@@ -77,7 +77,6 @@ export default async function EditQuotationPage({
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       <PageHeader
-        icon={FileSpreadsheet}
         title="Modifier le Devis / Proforma"
         description={`Modification de ${quotation.internalReference} pour ${quotation.clientName}. La référence et l'historique restent préservés.`}
       />

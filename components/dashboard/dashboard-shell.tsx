@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { UserSession } from "@/lib/permissions";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { Topbar } from "@/components/dashboard/topbar";
@@ -20,6 +21,15 @@ export function DashboardShell({
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const pathname = usePathname();
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+      mainRef.current.scrollLeft = 0;
+    }
+  }, [pathname]);
 
   return (
     <DashboardThemeProvider initialTheme={initialTheme}>
@@ -46,6 +56,7 @@ export function DashboardShell({
             onOpenMobile={() => setMobileOpen(true)}
           />
           <main
+            ref={mainRef}
             id="dashboard-main-content"
             tabIndex={-1}
             className="flex-1 min-h-0 p-3 sm:p-5 lg:p-8 overflow-y-auto outline-none"

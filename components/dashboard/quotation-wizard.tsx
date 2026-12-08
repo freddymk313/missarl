@@ -26,7 +26,11 @@ import {
   UnitRecord,
 } from "@/lib/db/items";
 import type { SupplierRecord } from "@/lib/db/suppliers";
-import { createQuotationAction, updateQuotationAction, getNextQuotationReferenceAction } from "@/actions/quotations";
+import {
+  createQuotationAction,
+  updateQuotationAction,
+  getNextQuotationReferenceAction,
+} from "@/actions/quotations";
 import { formatUSD } from "@/lib/formatters";
 import { USNumberInput } from "@/components/dashboard/ui/us-number-input";
 import { QuotationPdfActions } from "@/components/dashboard/quotation-pdf-actions";
@@ -94,7 +98,9 @@ function isAllowedImageFile(file: File): boolean {
     return true;
   }
   const lower = file.name.toLowerCase();
-  return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png");
+  return (
+    lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")
+  );
 }
 
 // ── Helpers for Client Tag ────────────────────────────────────────────────────
@@ -332,7 +338,10 @@ export function QuotationWizard({
   // Selected Client
   const [clientId, setClientId] = useState(
     isEdit
-      ? (initialQuotation?.clientId ?? preselectedClientId ?? clients[0]?.id ?? "")
+      ? (initialQuotation?.clientId ??
+          preselectedClientId ??
+          clients[0]?.id ??
+          "")
       : preselectedClientId || clients[0]?.id || "",
   );
 
@@ -353,7 +362,9 @@ export function QuotationWizard({
     }
     return "";
   });
-  const [isFetchingRef, setIsFetchingRef] = useState(!isEdit && Boolean(clientId));
+  const [isFetchingRef, setIsFetchingRef] = useState(
+    !isEdit && Boolean(clientId),
+  );
 
   // On mount (create mode): fetch the next suggested reference from the server
   useEffect(() => {
@@ -471,7 +482,9 @@ export function QuotationWizard({
     isEdit && initialQuotation ? (initialQuotation.vatRate ?? 16) : 16,
   );
   const [globalDiscountPercent, setGlobalDiscountPercent] = useState<number>(
-    isEdit && initialQuotation ? (initialQuotation.globalDiscountPercent ?? 0) : 0,
+    isEdit && initialQuotation
+      ? (initialQuotation.globalDiscountPercent ?? 0)
+      : 0,
   );
   const [globalDiscountValid, setGlobalDiscountValid] = useState(true);
   const [globalCommission, setGlobalCommission] = useState(
@@ -680,7 +693,9 @@ export function QuotationWizard({
       );
     }
     setCreatingForLineKey(null);
-    setItemCreatedNotice("Item successfully created and added to the quotation.");
+    setItemCreatedNotice(
+      "Item successfully created and added to the quotation.",
+    );
   };
 
   useEffect(() => {
@@ -778,9 +793,7 @@ export function QuotationWizard({
 
   const handleRemoveLineImage = (lineKey: string) => {
     setLines((prev) =>
-      prev.map((l) =>
-        l._key === lineKey ? { ...l, brandImageUrl: null } : l,
-      ),
+      prev.map((l) => (l._key === lineKey ? { ...l, brandImageUrl: null } : l)),
     );
     setLineUploads((prev) => ({
       ...prev,
@@ -860,12 +873,15 @@ export function QuotationWizard({
             unitPrice: line.unitPrice,
             discountPercent: line.discountPercent,
             // Preserve original snapshots — do NOT replace from current catalogue
-            supplierPriceSnapshot: line._supplierPriceSnapshot ?? (line.supplyPrice || null),
+            supplierPriceSnapshot:
+              line._supplierPriceSnapshot ?? (line.supplyPrice || null),
             supplierCurrencySnapshot: line._supplierCurrencySnapshot ?? null,
-            supplierVatIncludedSnapshot: line._supplierVatIncludedSnapshot ?? null,
+            supplierVatIncludedSnapshot:
+              line._supplierVatIncludedSnapshot ?? null,
             supplierVatRateSnapshot: line._supplierVatRateSnapshot ?? null,
             exchangeRateSnapshot: line._exchangeRateSnapshot ?? null,
-            baseCostUsdSnapshot: line._baseCostUsdSnapshot ?? (line.supplyPrice || null),
+            baseCostUsdSnapshot:
+              line._baseCostUsdSnapshot ?? (line.supplyPrice || null),
             commissionPercent: line.commissionPercent ?? globalCommission,
             commissionAmount:
               line.unitPrice - line.supplyPrice > 0
@@ -1001,7 +1017,9 @@ export function QuotationWizard({
           </div>
           <div>
             <h2 className="text-lg font-black text-success">
-              {savedQuotation.isEdit ? "Quote updated successfully!" : "Quote saved!"}
+              {savedQuotation.isEdit
+                ? "Quote updated successfully!"
+                : "Quote saved!"}
             </h2>
             <p className="text-xs text-muted-foreground mt-1">
               Reference:{" "}
@@ -1038,915 +1056,947 @@ export function QuotationWizard({
 
   return (
     <>
-    <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Top Bar with back link and submit action */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-border">
-        {onBack ? (
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="size-3.5" /> {backLabel || "Retour à la révision RFQ"}
-          </button>
-        ) : (
-          <Link
-            href="/dashboard/quotes"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-primary transition-colors"
-          >
-            <ArrowLeft className="size-3.5" /> Back to Quotes List
-          </Link>
-        )}
-        {isEdit && initialQuotation && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground font-semibold">Editing Reference:</span>
-            <span className="font-mono text-xs font-bold bg-primary/10 text-primary px-2.5 py-1 rounded-lg border border-primary/20">
-              {initialQuotation.internalReference}
-            </span>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Top Bar with back link and submit action */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-border">
+          {onBack ? (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="size-3.5" />{" "}
+              {backLabel || "Retour à la révision RFQ"}
+            </button>
+          ) : (
+            <Link
+              href="/dashboard/quotes"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-primary transition-colors"
+            >
+              <ArrowLeft className="size-3.5" /> Back to Quotes List
+            </Link>
+          )}
+          {isEdit && initialQuotation && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground font-semibold">
+                Editing Reference:
+              </span>
+              <span className="font-mono text-xs font-bold bg-primary/10 text-primary px-2.5 py-1 rounded-lg border border-primary/20">
+                {initialQuotation.internalReference}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div className="rounded-xl bg-destructive/10 p-4 text-xs font-bold text-destructive border border-destructive/20">
+            {error}
           </div>
         )}
-      </div>
 
-      {error && (
-        <div className="rounded-xl bg-destructive/10 p-4 text-xs font-bold text-destructive border border-destructive/20">
-          {error}
-        </div>
-      )}
+        {itemCreatedNotice && (
+          <div className="rounded-xl bg-success/10 p-4 text-xs font-bold text-success border border-success/20 flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="size-4 shrink-0" />
+              {itemCreatedNotice}
+            </span>
+            <button
+              type="button"
+              onClick={() => setItemCreatedNotice(null)}
+              className="p-1 rounded hover:bg-success/15 transition-colors cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
 
-      {itemCreatedNotice && (
-        <div className="rounded-xl bg-success/10 p-4 text-xs font-bold text-success border border-success/20 flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 shrink-0" />
-            {itemCreatedNotice}
-          </span>
-          <button
-            type="button"
-            onClick={() => setItemCreatedNotice(null)}
-            className="p-1 rounded hover:bg-success/15 transition-colors cursor-pointer"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
+        {/* Main Grid: Left parameters & lines, Right sticky financial recap */}
+        <div className="grid gap-6 lg:grid-cols-12 items-start">
+          {/* Left Column (8 cols): Parameters & Lines */}
+          <div className="lg:col-span-8 min-w-0 space-y-6">
+            {/* Step 1: Parameters */}
+            <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
+              <h3 className="text-sm font-black text-primary flex items-center gap-2 pb-3 border-b border-border">
+                <span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">
+                  1
+                </span>
+                Commercial Parameters &amp; Client
+              </h3>
 
-      {/* Main Grid: Left parameters & lines, Right sticky financial recap */}
-      <div className="grid gap-6 lg:grid-cols-12 items-start">
-        {/* Left Column (8 cols): Parameters & Lines */}
-        <div className="lg:col-span-8 space-y-6">
-          {/* Step 1: Parameters */}
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-            <h3 className="text-sm font-black text-primary flex items-center gap-2 pb-3 border-b border-border">
-              <span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">
-                1
-              </span>
-              Commercial Parameters &amp; Client
-            </h3>
-
-            {/* Client, REF N°, RFQ, Doc Type */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {/* 1. Client */}
-              <div>
-                <label className="block text-xs font-bold text-foreground">
-                  Recipient Client {isEdit && !isEligibleForClientEdit ? "(Fixed)" : "*"}
-                </label>
-                <select
-                  value={clientId}
-                  onChange={(e) => handleClientChange(e.target.value)}
-                  disabled={!isEligibleForClientEdit}
-                  required
-                  className={`h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-bold text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1 ${
-                    !isEligibleForClientEdit ? "opacity-75 cursor-not-allowed bg-secondary/50" : "cursor-pointer"
-                  }`}
-                >
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} — {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* 2. REF N° */}
-              <div>
-                <div className="flex items-center justify-between">
+              {/* Client, REF N°, RFQ, Doc Type */}
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {/* 1. Client */}
+                <div>
                   <label className="block text-xs font-bold text-foreground">
-                    REF N° (Quote) {isEdit ? "(Auto)" : "*"}
+                    Recipient Client{" "}
+                    {isEdit && !isEligibleForClientEdit ? "(Fixed)" : "*"}
                   </label>
-                  {(isFetchingRef || !isEdit) && (
-                    <span className="text-[10px] text-muted-foreground font-mono">
-                      {isFetchingRef ? "loading…" : "+1 auto"}
-                    </span>
-                  )}
+                  <select
+                    value={clientId}
+                    onChange={(e) => handleClientChange(e.target.value)}
+                    disabled={!isEligibleForClientEdit}
+                    required
+                    className={`h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-bold text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1 ${
+                      !isEligibleForClientEdit
+                        ? "opacity-75 cursor-not-allowed bg-secondary/50"
+                        : "cursor-pointer"
+                    }`}
+                  >
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} — {c.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <input
-                  type="text"
-                  required
-                  readOnly={isEdit}
-                  disabled={isEdit || isFetchingRef}
-                  value={internalRef}
-                  onChange={(e) => setInternalRef(e.target.value)}
-                  placeholder="0088/026/MIS"
-                  className={`h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono font-black text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1 ${
-                    isEdit || isFetchingRef ? "opacity-75 cursor-not-allowed bg-secondary/50" : ""
-                  }`}
-                />
-              </div>
 
-              {/* 3. RFQ Client */}
-              <div>
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-foreground">
-                    Client RFQ
-                  </label>
-                  {fullRfq ? (
-                    <span className="text-[10px] font-mono font-black text-primary bg-primary/10 px-1.5 py-0.5 rounded border border-primary/20">
-                      {fullRfq}
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-muted-foreground font-mono">
-                      ex: {clientTag}-14425
-                    </span>
-                  )}
-                </div>
-                <div className="relative mt-1">
-                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-muted-foreground select-none">
-                    RFQ-{clientTag}-
-                  </span>
+                {/* 2. REF N° */}
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-foreground">
+                      REF N° (Quote) {isEdit ? "(Auto)" : "*"}
+                    </label>
+                    {(isFetchingRef || !isEdit) && (
+                      <span className="text-[10px] text-muted-foreground font-mono">
+                        {isFetchingRef ? "loading…" : "+1 auto"}
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="text"
-                    value={rfqNumber}
-                    onChange={(e) => {
-                      let val = e.target.value;
-                      const prefixRegex = new RegExp(`^RFQ-${clientTag}-`, "i");
-                      val = val.replace(prefixRegex, "").replace(/\s*OQ$/i, "");
-                      setRfqNumber(val);
-                    }}
-                    placeholder="14425"
-                    style={{
-                      paddingLeft: `calc(${clientTag.length + 5}ch + 0.9rem)`,
-                    }}
-                    className="h-9 w-full rounded-xl border border-border bg-card pr-10 text-xs font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+                    required
+                    readOnly={isEdit}
+                    disabled={isEdit || isFetchingRef}
+                    value={internalRef}
+                    onChange={(e) => setInternalRef(e.target.value)}
+                    placeholder="0088/026/MIS"
+                    className={`h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono font-black text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1 ${
+                      isEdit || isFetchingRef
+                        ? "opacity-75 cursor-not-allowed bg-secondary/50"
+                        : ""
+                    }`}
                   />
-                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-muted-foreground select-none">
-                    OQ
-                  </span>
                 </div>
-              </div>
 
-              {/* 4. Document Type */}
-              <div>
-                <label className="block text-xs font-bold text-foreground">
-                  Document Type *
-                </label>
-                <select
-                  value={docType}
-                  onChange={(e) =>
-                    setDocType(e.target.value as "QUOTATION" | "PROFORMA")
-                  }
-                  className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1 cursor-pointer"
-                >
-                  <option value="QUOTATION">Standard Quote</option>
-                  <option value="PROFORMA">Proforma Invoice</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Row 2: Terms & Lead times */}
-            <div className="grid gap-4 sm:grid-cols-4">
-              {/* 1. Validity */}
-              <div>
-                <label className="block text-xs font-bold text-foreground">
-                  Validity (days)
-                </label>
-                <USNumberInput
-                  value={validityDays}
-                  onValueChange={(v) => setValidityDays(v ?? 30)}
-                  decimalScale={0}
-                  min={1}
-                  required
-                  className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                />
-              </div>
-
-              {/* 2. VAT Rate */}
-              <div>
-                <label className="block text-xs font-bold text-foreground">
-                  VAT Rate (%)
-                </label>
-                <USNumberInput
-                  value={vatRate}
-                  onValueChange={(v) => setVatRate(v ?? 0)}
-                  decimalScale={2}
-                  min={0}
-                  max={100}
-                  className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                />
-              </div>
-
-              {/* 3. Global Commission */}
-              <div className="sm:col-span-2">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-foreground">
-                    Global Commission (%)
-                  </label>
-                  <span className="text-[10px] text-primary font-bold">
-                    default per line
-                  </span>
-                </div>
-                <USNumberInput
-                  value={globalCommission}
-                  onValueChange={(v) => setGlobalCommission(v ?? 0)}
-                  decimalScale={2}
-                  min={0}
-                  max={500}
-                  placeholder="ex: 75"
-                  className="h-9 w-full rounded-xl border border-primary/30 bg-primary/5 px-3 text-xs font-bold text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                />
-              </div>
-            </div>
-
-            <div>
-              <div>
-                <label className="block text-xs font-bold text-foreground">
-                  Delivery Lead Time
-                </label>
-                <input
-                  type="text"
-                  value={deliveryLeadTime}
-                  onChange={(e) => setDeliveryLeadTime(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Step 2: Line Items */}
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <h3 className="text-sm font-black text-primary flex items-center gap-2">
-                <span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">
-                  2
-                </span>
-                Item Specifications &amp; Pricing ({lines.length})
-              </h3>
-              <button
-                type="button"
-                onClick={addLine}
-                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-secondary/80 text-xs font-bold text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
-              >
-                <Plus className="size-3.5" /> Add Line
-              </button>
-            </div>
-
-            <div className="space-y-3.5">
-              {lines.map((line, index) => {
-                const qty = Math.max(0, line.quantity || 0);
-                const price = Math.max(0, line.unitPrice || 0);
-                const disc = Math.min(
-                  100,
-                  Math.max(0, line.discountPercent || 0),
-                );
-                const lineSubtotal = qty * price * (1 - disc / 100);
-
-                // Effective commission for this line (line-specific or global)
-                const effectiveComm =
-                  line.commissionPercent !== null &&
-                  line.commissionPercent !== undefined
-                    ? line.commissionPercent
-                    : globalCommission;
-                const isLineOverride = line.commissionPercent !== null;
-
-                const uploadState = lineUploads[line._key];
-                const isUploading = uploadState?.uploading ?? false;
-                const uploadError = uploadState?.error ?? null;
-
-                return (
-                  <div
-                    key={line._key}
-                    className="p-4 rounded-xl border border-border bg-secondary/20 space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-muted-foreground">
-                      <span className="text-primary font-black">
-                        Line #{index + 1}
+                {/* 3. RFQ Client */}
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-foreground">
+                      Client RFQ
+                    </label>
+                    {fullRfq ? (
+                      <span className="text-[10px] font-mono font-black text-primary bg-primary/10 px-1.5 py-0.5 rounded border border-primary/20">
+                        {fullRfq}
                       </span>
-                      <div className="flex items-center gap-1.5">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => moveLine(index, "up")}
-                            disabled={index === 0}
-                            aria-label={`Move Line #${index + 1} up`}
-                            title={
-                              index === 0
-                                ? "First line cannot move up"
-                                : "Move line up"
-                            }
-                            className="inline-flex size-7 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-secondary hover:text-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-foreground"
-                          >
-                            <ArrowUp className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveLine(index, "down")}
-                            disabled={index === lines.length - 1}
-                            aria-label={`Move Line #${index + 1} down`}
-                            title={
-                              index === lines.length - 1
-                                ? "Last line cannot move down"
-                                : "Move line down"
-                            }
-                            className="inline-flex size-7 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-secondary hover:text-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-foreground"
-                          >
-                            <ArrowDown className="size-3.5" />
-                          </button>
-                        </div>
-                        {lines.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => removeLine(index)}
-                            className="text-destructive hover:text-destructive/80 flex items-center gap-1 text-[11px] ml-1 cursor-pointer"
-                          >
-                            <Trash2 className="size-3.5" /> Remove
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-12">
-                      {/* Searchable catalog item combobox */}
-                      <div className="sm:col-span-5">
-                        <label className="block text-[11px] font-bold text-foreground">
-                          Pre-registered catalog (quick search)
-                        </label>
-                        <CatalogItemCombobox
-                          items={catalogItems}
-                          selectedItemId={line.itemId}
-                          onSelect={(item) =>
-                            handleSelectCatalogItem(index, item)
-                          }
-                          onCreateNewItem={
-                            canCreateCatalogItem
-                              ? () => setCreatingForLineKey(line._key)
-                              : undefined
-                          }
-                        />
-                      </div>
-
-                      {/* Full description */}
-                      <div className="sm:col-span-7">
-                        <label className="block text-[11px] font-bold text-foreground">
-                          Full description for the quote *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={line.description}
-                          onChange={(e) =>
-                            updateLine(index, "description", e.target.value)
-                          }
-                          placeholder="Detailed description of the supply or part..."
-                          className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Brand & Optional Visual Section (Column 2: BRAND in PDF) */}
-                    <div className="grid gap-3 sm:grid-cols-12 rounded-xl border border-border/80 bg-card/60 p-3">
-                      <div className="sm:col-span-5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="block text-[11px] font-bold text-foreground">
-                            Brand Name{" "}
-                            <span className="text-[10px] font-normal text-muted-foreground">
-                              (optional)
-                            </span>
-                          </label>
-                          {line.brand && (
-                            <button
-                              type="button"
-                              onClick={() => updateLine(index, "brand", "")}
-                              className="text-[10px] text-muted-foreground hover:text-destructive cursor-pointer"
-                            >
-                              Clear
-                            </button>
-                          )}
-                        </div>
-                        <input
-                          type="text"
-                          maxLength={100}
-                          value={line.brand}
-                          onChange={(e) =>
-                            updateLine(index, "brand", e.target.value)
-                          }
-                          placeholder="Enter brand name (optional)"
-                          className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-7">
-                        <label className="block text-[11px] font-bold text-foreground">
-                          Brand / Product Image{" "}
-                          <span className="text-[10px] font-normal text-muted-foreground">
-                            (JPEG/PNG, max 4 MB — optional)
-                          </span>
-                        </label>
-
-                        <input
-                          ref={(el) => {
-                            fileInputRefs.current[line._key] = el;
-                          }}
-                          type="file"
-                          accept="image/jpeg,image/png,.jpg,.jpeg,.png"
-                          className="sr-only"
-                          onChange={(e) => {
-                            const selectedFile = e.target.files?.[0] ?? null;
-                            e.target.value = "";
-                            void handleLineImageUpload(line._key, selectedFile);
-                          }}
-                        />
-
-                        <div className="mt-1 flex flex-wrap items-center gap-2.5">
-                          {line.brandImageUrl ? (
-                            <>
-                              <div className="relative flex h-14 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-white p-1">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={line.brandImageUrl}
-                                  alt={line.brand || `Line ${index + 1} brand`}
-                                  className="max-h-full max-w-full object-contain"
-                                />
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  disabled={isUploading}
-                                  onClick={() =>
-                                    fileInputRefs.current[line._key]?.click()
-                                  }
-                                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card text-[11px] font-bold text-foreground hover:bg-secondary transition-colors cursor-pointer disabled:opacity-50"
-                                >
-                                  {isUploading ? (
-                                    <Loader2 className="size-3.5 animate-spin text-primary" />
-                                  ) : (
-                                    <RefreshCw className="size-3.5 text-primary" />
-                                  )}
-                                  {isUploading ? "Uploading..." : "Replace Image"}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isUploading}
-                                  onClick={() => handleRemoveLineImage(line._key)}
-                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-destructive/30 bg-destructive/5 text-[11px] font-bold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
-                                >
-                                  <Trash2 className="size-3.5" />
-                                  Remove Image
-                                </button>
-                              </div>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={isUploading}
-                              onClick={() =>
-                                fileInputRefs.current[line._key]?.click()
-                              }
-                              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 text-xs font-bold text-primary hover:bg-primary/10 transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              {isUploading ? (
-                                <Loader2 className="size-3.5 animate-spin" />
-                              ) : (
-                                <ImagePlus className="size-3.5" />
-                              )}
-                              {isUploading ? "Uploading image..." : "Upload Image"}
-                            </button>
-                          )}
-                        </div>
-
-                        {uploadError && (
-                          <p className="mt-1.5 text-[11px] font-semibold text-destructive">
-                            {uploadError}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Row: Unit | Qty | Purchase Cost | Commission % | Sale Price | Total */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-bold text-foreground">
-                          Unit *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={line.unit}
-                          onChange={(e) =>
-                            updateLine(index, "unit", e.target.value)
-                          }
-                          placeholder="Pce, Metre, Lot..."
-                          className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-bold text-foreground">
-                          Quantity *
-                        </label>
-                        <USNumberInput
-                          value={line.quantity}
-                          onValueChange={(val) =>
-                            updateLine(index, "quantity", val ?? 0)
-                          }
-                          decimalScale={4}
-                          minDecimalsDisplay={0}
-                          min={0.0001}
-                          allowZero={false}
-                          required
-                          className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                        />
-                      </div>
-
-                      <div className="col-span-2 sm:col-span-1">
-                        <label className="block text-[11px] font-bold text-muted-foreground">
-                          Purchase Cost ($){" "}
-                          <span className="text-[9px] font-normal">
-                            (Supplier)
-                          </span>
-                        </label>
-                        <USNumberInput
-                          value={line.supplyPrice}
-                          onValueChange={(val) => {
-                            const newBuy = val ?? 0;
-                            const newSell =
-                              newBuy > 0
-                                ? newBuy * (1 + effectiveComm / 100)
-                                : line.unitPrice;
-                            setLines((prev) =>
-                              prev.map((l, i) =>
-                                i !== index
-                                  ? l
-                                  : {
-                                      ...l,
-                                      supplyPrice: newBuy,
-                                      unitPrice:
-                                        newBuy > 0 ? newSell : l.unitPrice,
-                                    },
-                              ),
-                            );
-                          }}
-                          decimalScale={4}
-                          minDecimalsDisplay={2}
-                          min={0}
-                          placeholder="0.00"
-                          className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                        />
-                      </div>
-
-                      {/* Second row of 3 */}
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <label className="block text-[11px] font-bold text-foreground">
-                            Commission (%)
-                          </label>
-                          {isLineOverride ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const buy = line.supplyPrice;
-                                const newSell =
-                                  buy > 0
-                                    ? buy * (1 + globalCommission / 100)
-                                    : line.unitPrice;
-                                setLines((prev) =>
-                                  prev.map((l, i) =>
-                                    i !== index
-                                      ? l
-                                      : {
-                                          ...l,
-                                          commissionPercent: null,
-                                          unitPrice:
-                                            buy > 0 ? newSell : l.unitPrice,
-                                        },
-                                  ),
-                                );
-                              }}
-                              className="text-[9px] text-primary underline cursor-pointer hover:text-primary/70"
-                              title="Reset to global commission"
-                            >
-                              ↺ global
-                            </button>
-                          ) : (
-                            <span className="text-[9px] text-muted-foreground font-mono">
-                              = {globalCommission}%
-                            </span>
-                          )}
-                        </div>
-                        <USNumberInput
-                          value={line.commissionPercent}
-                          placeholder={String(globalCommission)}
-                          onValueChange={(val) => {
-                            const buy = line.supplyPrice;
-                            const comm = val !== null ? val : globalCommission;
-                            const newSell =
-                              buy > 0 ? buy * (1 + comm / 100) : line.unitPrice;
-                            setLines((prev) =>
-                              prev.map((l, i) =>
-                                i !== index
-                                  ? l
-                                  : {
-                                      ...l,
-                                      commissionPercent: val,
-                                      unitPrice:
-                                        buy > 0 ? newSell : l.unitPrice,
-                                    },
-                              ),
-                            );
-                          }}
-                          decimalScale={2}
-                          minDecimalsDisplay={0}
-                          min={0}
-                          max={500}
-                          className={`h-9 w-full rounded-xl border px-3 text-xs font-mono font-bold focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1 ${
-                            isLineOverride
-                              ? "border-amber-400/60 bg-amber-50 text-amber-700 dark:bg-amber-950/20 dark:text-amber-400"
-                              : "border-border bg-card text-foreground"
-                          }`}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-bold text-foreground">
-                          Sale Price excl. tax ($) *{" "}
-                          <span className="text-[9px] font-normal text-primary">
-                            (Client)
-                          </span>
-                        </label>
-                        <USNumberInput
-                          value={line.unitPrice}
-                          onValueChange={(val) =>
-                            updateLine(index, "unitPrice", val ?? 0)
-                          }
-                          decimalScale={4}
-                          minDecimalsDisplay={2}
-                          min={0}
-                          required
-                          className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono font-bold text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
-                        />
-                      </div>
-
-                      <div className="col-span-2 sm:col-span-1">
-                        <label className="block text-[11px] font-bold text-foreground">
-                          Line Total excl. tax
-                        </label>
-                        <div className="h-9 w-full rounded-xl border border-border bg-secondary/50 px-3 flex items-center font-mono font-black text-primary text-xs mt-1">
-                          {formatUSD(lineSubtotal)}
-                        </div>
-                      </div>
-                    </div>
+                    ) : (
+                      <span className="text-[10px] text-muted-foreground font-mono">
+                        ex: {clientTag}-14425
+                      </span>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+                  <div className="relative mt-1">
+                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-muted-foreground select-none">
+                      RFQ-{clientTag}-
+                    </span>
+                    <input
+                      type="text"
+                      value={rfqNumber}
+                      onChange={(e) => {
+                        let val = e.target.value;
+                        const prefixRegex = new RegExp(
+                          `^RFQ-${clientTag}-`,
+                          "i",
+                        );
+                        val = val
+                          .replace(prefixRegex, "")
+                          .replace(/\s*OQ$/i, "");
+                        setRfqNumber(val);
+                      }}
+                      placeholder="14425"
+                      style={{
+                        paddingLeft: `calc(${clientTag.length + 5}ch + 0.9rem)`,
+                      }}
+                      className="h-9 w-full rounded-xl border border-border bg-card pr-10 text-xs font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+                    />
+                    <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-muted-foreground select-none">
+                      OQ
+                    </span>
+                  </div>
+                </div>
 
-        {/* Right Column (4 cols): Sticky Financial Recap */}
-        <div className="lg:col-span-4 lg:sticky lg:-top-2.5 self-start">
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5 max-h-[calc(100dvh-5rem)] overflow-y-auto">
-            <h3 className="text-sm font-black text-primary flex items-center gap-2 pb-3 border-b border-border">
-              <span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">
-                3
-              </span>
-              Financial Summary
-            </h3>
-
-            {/* Purchase cost & Commission preview */}
-            <div className="rounded-xl bg-secondary/40 border border-border p-3.5 space-y-2">
-              {/* Global commission indicator */}
-              <div className="flex justify-between items-center text-xs pb-2 border-b border-border/60">
-                <span className="font-bold text-foreground">
-                  Global commission:
-                </span>
-                <span className="font-mono font-black text-primary bg-primary/10 px-2 py-0.5 rounded">
-                  {globalCommission}%
-                </span>
-              </div>
-              <div className="flex justify-between items-center text-xs">
-                <span className="font-semibold text-muted-foreground">
-                  Total purchase cost:
-                </span>
-                <span className="font-mono font-bold text-foreground">
-                  {formatUSD(totalPurchaseCost)}
-                </span>
-              </div>
-              <div className="flex justify-between items-center text-xs">
-                <span className="font-semibold text-muted-foreground">
-                  Margin / Commission:
-                </span>
-                <span
-                  className={`font-mono font-bold ${
-                    grossMargin >= 0 ? "text-success" : "text-destructive"
-                  }`}
-                >
-                  {formatUSD(grossMargin)}{" "}
-                  {totalPurchaseCost > 0
-                    ? `(${marginPercent >= 0 ? "+" : ""}${marginPercent.toFixed(1)}%)`
-                    : ""}
-                </span>
-              </div>
-              <p className="text-[10px] text-muted-foreground pt-1.5 border-t border-border/60">
-                Total without commission (purchase cost):{" "}
-                <span className="font-bold text-foreground">
-                  {formatUSD(totalPurchaseCost)}
-                </span>
-              </p>
-            </div>
-
-            {/* Client-facing totals */}
-            <div className="space-y-3 text-xs">
-              <div className="flex justify-between text-muted-foreground">
-                <span>Gross Subtotal excl. VAT:</span>
-                <span className="font-mono font-bold text-foreground">
-                  {formatUSD(financials.grossSubtotal)}
-                </span>
+                {/* 4. Document Type */}
+                <div>
+                  <label className="block text-xs font-bold text-foreground">
+                    Document Type *
+                  </label>
+                  <select
+                    value={docType}
+                    onChange={(e) =>
+                      setDocType(e.target.value as "QUOTATION" | "PROFORMA")
+                    }
+                    className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1 cursor-pointer"
+                  >
+                    <option value="QUOTATION">Standard Quote</option>
+                    <option value="PROFORMA">Proforma Invoice</option>
+                  </select>
+                </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3">
-                <label className="text-muted-foreground font-semibold shrink-0">
-                  Global Discount (%):
-                </label>
-                <div className="w-24">
+              {/* Row 2: Terms & Lead times */}
+              <div className="grid gap-4 sm:grid-cols-4">
+                {/* 1. Validity */}
+                <div>
+                  <label className="block text-xs font-bold text-foreground">
+                    Validity (days)
+                  </label>
                   <USNumberInput
-                    value={globalDiscountPercent}
-                    onValueChange={(val) => setGlobalDiscountPercent(val ?? 0)}
-                    onValidityChange={(v) => setGlobalDiscountValid(v)}
+                    value={validityDays}
+                    onValueChange={(v) => setValidityDays(v ?? 30)}
+                    decimalScale={0}
+                    min={1}
+                    required
+                    className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                  />
+                </div>
+
+                {/* 2. VAT Rate */}
+                <div>
+                  <label className="block text-xs font-bold text-foreground">
+                    VAT Rate (%)
+                  </label>
+                  <USNumberInput
+                    value={vatRate}
+                    onValueChange={(v) => setVatRate(v ?? 0)}
                     decimalScale={2}
-                    minDecimalsDisplay={0}
                     min={0}
                     max={100}
-                    placeholder="0"
-                    className="h-8 w-full rounded-lg border border-border bg-card px-2.5 text-right text-xs font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+                    className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                  />
+                </div>
+
+                {/* 3. Global Commission */}
+                <div className="sm:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-foreground">
+                      Global Commission (%)
+                    </label>
+                    <span className="text-[10px] text-primary font-bold">
+                      default per line
+                    </span>
+                  </div>
+                  <USNumberInput
+                    value={globalCommission}
+                    onValueChange={(v) => setGlobalCommission(v ?? 0)}
+                    decimalScale={2}
+                    min={0}
+                    max={500}
+                    placeholder="ex: 75"
+                    className="h-9 w-full rounded-xl border border-primary/30 bg-primary/5 px-3 text-xs font-bold text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
                   />
                 </div>
               </div>
 
-              {(globalDiscountPercent > 0 || globalDiscountAmount > 0) && (
-                <>
-                  <div className="flex justify-between text-destructive font-semibold">
-                    <span>Discount Amount ({globalDiscountPercent}%):</span>
-                    <span className="font-mono font-bold">
-                      -{formatUSD(globalDiscountAmount)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-foreground font-semibold pt-1.5 border-t border-border/60">
-                    <span>Net Subtotal excl. VAT:</span>
-                    <span className="font-mono font-bold">
-                      {formatUSD(netSubtotal)}
-                    </span>
-                  </div>
-                </>
-              )}
-
-              <div className="flex justify-between text-muted-foreground">
-                <span>VAT Rate:</span>
-                <span className="font-mono font-bold text-foreground">
-                  {vatRate}%
-                </span>
-              </div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>VAT Amount:</span>
-                <span className="font-mono font-bold text-foreground">
-                  {formatUSD(vatAmount)}
-                </span>
-              </div>
-              <div className="pt-3 border-t border-border flex justify-between items-baseline">
+              <div>
                 <div>
-                  <span className="text-xs font-black uppercase text-foreground">
-                    GRAND TOTAL TTC
-                  </span>
-                  <p className="text-[10px] text-muted-foreground">
-                    Official currency: USD
-                  </p>
+                  <label className="block text-xs font-bold text-foreground">
+                    Delivery Lead Time
+                  </label>
+                  <input
+                    type="text"
+                    value={deliveryLeadTime}
+                    onChange={(e) => setDeliveryLeadTime(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                  />
                 </div>
-                <span className="font-mono text-2xl font-black text-primary">
-                  {formatUSD(grandTotal)}
-                </span>
               </div>
             </div>
 
-            {error && (
-              <p className="text-xs font-bold text-destructive bg-destructive/10 p-2.5 rounded-xl border border-destructive/20">
-                {error}
-              </p>
-            )}
+            {/* Step 2: Line Items */}
+            <div className="rounded-2xl border border-border bg-card p-3.5 md:p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-border">
+                <h3 className="text-sm font-black text-primary flex items-center gap-2">
+                  <span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">
+                    2
+                  </span>
+                  Item &amp; Pricing ({lines.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={addLine}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-secondary/80 text-xs font-bold text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
+                >
+                  <Plus className="size-3.5" /> Add{" "}
+                  <span className="hidden sm:block">Line</span>
+                </button>
+              </div>
 
-            <div className="pt-3 border-t border-border">
-              {isAnyLineUploading && (
-                <p className="mb-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                  Image upload in progress... Please wait before saving.
+              <div className="space-y-3.5">
+                {lines.map((line, index) => {
+                  const qty = Math.max(0, line.quantity || 0);
+                  const price = Math.max(0, line.unitPrice || 0);
+                  const disc = Math.min(
+                    100,
+                    Math.max(0, line.discountPercent || 0),
+                  );
+                  const lineSubtotal = qty * price * (1 - disc / 100);
+
+                  // Effective commission for this line (line-specific or global)
+                  const effectiveComm =
+                    line.commissionPercent !== null &&
+                    line.commissionPercent !== undefined
+                      ? line.commissionPercent
+                      : globalCommission;
+                  const isLineOverride = line.commissionPercent !== null;
+
+                  const uploadState = lineUploads[line._key];
+                  const isUploading = uploadState?.uploading ?? false;
+                  const uploadError = uploadState?.error ?? null;
+
+                  return (
+                    <div
+                      key={line._key}
+                      className="p-3.5 sm:p-4 rounded-xl border border-border bg-secondary/20 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs font-bold text-muted-foreground">
+                        <span className="text-primary font-black">
+                          Line #{index + 1}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => moveLine(index, "up")}
+                              disabled={index === 0}
+                              aria-label={`Move Line #${index + 1} up`}
+                              title={
+                                index === 0
+                                  ? "First line cannot move up"
+                                  : "Move line up"
+                              }
+                              className="inline-flex size-7 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-secondary hover:text-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-foreground"
+                            >
+                              <ArrowUp className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveLine(index, "down")}
+                              disabled={index === lines.length - 1}
+                              aria-label={`Move Line #${index + 1} down`}
+                              title={
+                                index === lines.length - 1
+                                  ? "Last line cannot move down"
+                                  : "Move line down"
+                              }
+                              className="inline-flex size-7 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-secondary hover:text-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-foreground"
+                            >
+                              <ArrowDown className="size-3.5" />
+                            </button>
+                          </div>
+                          {lines.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeLine(index)}
+                              className="text-destructive hover:text-destructive/80 flex items-center gap-1 text-[11px] ml-1 cursor-pointer"
+                            >
+                              <Trash2 className="size-3.5" /> Remove
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-12">
+                        {/* Searchable catalog item combobox */}
+                        <div className="sm:col-span-5">
+                          <label className="block text-[11px] font-bold text-foreground">
+                            Pre-registered catalog (quick search)
+                          </label>
+                          <CatalogItemCombobox
+                            items={catalogItems}
+                            selectedItemId={line.itemId}
+                            onSelect={(item) =>
+                              handleSelectCatalogItem(index, item)
+                            }
+                            onCreateNewItem={
+                              canCreateCatalogItem
+                                ? () => setCreatingForLineKey(line._key)
+                                : undefined
+                            }
+                          />
+                        </div>
+
+                        {/* Full description */}
+                        <div className="sm:col-span-7">
+                          <label className="block text-[11px] font-bold text-foreground">
+                            Full description for the quote *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={line.description}
+                            onChange={(e) =>
+                              updateLine(index, "description", e.target.value)
+                            }
+                            placeholder="Detailed description of the supply or part..."
+                            className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Brand & Optional Visual Section (Column 2: BRAND in PDF) */}
+                      <div className="grid gap-3 sm:grid-cols-12 rounded-xl border border-border/80 bg-card/60 p-3">
+                        <div className="sm:col-span-5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="block text-[11px] font-bold text-foreground">
+                              Brand Name{" "}
+                              <span className="text-[10px] font-normal text-muted-foreground">
+                                (optional)
+                              </span>
+                            </label>
+                            {line.brand && (
+                              <button
+                                type="button"
+                                onClick={() => updateLine(index, "brand", "")}
+                                className="text-[10px] text-muted-foreground hover:text-destructive cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            maxLength={100}
+                            value={line.brand}
+                            onChange={(e) =>
+                              updateLine(index, "brand", e.target.value)
+                            }
+                            placeholder="Enter brand name (optional)"
+                            className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-7">
+                          <label className="block text-[11px] font-bold text-foreground">
+                            Brand / Product Image{" "}
+                            <span className="text-[10px] font-normal text-muted-foreground">
+                              (JPEG/PNG, max 4 MB — optional)
+                            </span>
+                          </label>
+
+                          <input
+                            ref={(el) => {
+                              fileInputRefs.current[line._key] = el;
+                            }}
+                            type="file"
+                            accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                            className="sr-only"
+                            onChange={(e) => {
+                              const selectedFile = e.target.files?.[0] ?? null;
+                              e.target.value = "";
+                              void handleLineImageUpload(
+                                line._key,
+                                selectedFile,
+                              );
+                            }}
+                          />
+
+                          <div className="mt-1 flex flex-wrap items-center gap-2.5">
+                            {line.brandImageUrl ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <div className="relative flex h-12 w-20 sm:h-14 sm:w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-white p-1">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={line.brandImageUrl}
+                                    alt={
+                                      line.brand || `Line ${index + 1} brand`
+                                    }
+                                    className="max-h-full max-w-full object-contain"
+                                  />
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isUploading}
+                                    onClick={() =>
+                                      fileInputRefs.current[line._key]?.click()
+                                    }
+                                    className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-lg border border-border bg-card text-[11px] font-bold text-foreground hover:bg-secondary transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isUploading ? (
+                                      <Loader2 className="size-3.5 animate-spin text-primary" />
+                                    ) : (
+                                      <RefreshCw className="size-3.5 text-primary" />
+                                    )}
+                                    <span>
+                                      {isUploading ? "..." : "Replace"}
+                                    </span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isUploading}
+                                    onClick={() =>
+                                      handleRemoveLineImage(line._key)
+                                    }
+                                    className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-lg border border-destructive/30 bg-destructive/5 text-[11px] font-bold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                    <span>Remove</span>
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isUploading}
+                                onClick={() =>
+                                  fileInputRefs.current[line._key]?.click()
+                                }
+                                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 text-xs font-bold text-primary hover:bg-primary/10 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {isUploading ? (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                ) : (
+                                  <ImagePlus className="size-3.5" />
+                                )}
+                                {isUploading
+                                  ? "Uploading image..."
+                                  : "Upload Image"}
+                              </button>
+                            )}
+                          </div>
+
+                          {uploadError && (
+                            <p className="mt-1.5 text-[11px] font-semibold text-destructive">
+                              {uploadError}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Row: Unit | Qty | Purchase Cost | Commission % | Sale Price | Total */}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-foreground">
+                            Unit *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={line.unit}
+                            onChange={(e) =>
+                              updateLine(index, "unit", e.target.value)
+                            }
+                            placeholder="Pce, Metre, Lot..."
+                            className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-foreground">
+                            Quantity *
+                          </label>
+                          <USNumberInput
+                            value={line.quantity}
+                            onValueChange={(val) =>
+                              updateLine(index, "quantity", val ?? 0)
+                            }
+                            decimalScale={4}
+                            minDecimalsDisplay={0}
+                            min={0.0001}
+                            allowZero={false}
+                            required
+                            className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                          />
+                        </div>
+
+                        <div className="col-span-2 sm:col-span-1">
+                          <label className="block text-[11px] font-bold text-muted-foreground">
+                            Purchase Cost ($){" "}
+                            <span className="text-[9px] font-normal">
+                              (Supplier)
+                            </span>
+                          </label>
+                          <USNumberInput
+                            value={line.supplyPrice}
+                            onValueChange={(val) => {
+                              const newBuy = val ?? 0;
+                              const newSell =
+                                newBuy > 0
+                                  ? newBuy * (1 + effectiveComm / 100)
+                                  : line.unitPrice;
+                              setLines((prev) =>
+                                prev.map((l, i) =>
+                                  i !== index
+                                    ? l
+                                    : {
+                                        ...l,
+                                        supplyPrice: newBuy,
+                                        unitPrice:
+                                          newBuy > 0 ? newSell : l.unitPrice,
+                                      },
+                                ),
+                              );
+                            }}
+                            decimalScale={4}
+                            minDecimalsDisplay={2}
+                            min={0}
+                            placeholder="0.00"
+                            className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                          />
+                        </div>
+
+                        {/* Second row of 3 */}
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <label className="block text-[11px] font-bold text-foreground">
+                              Commission (%)
+                            </label>
+                            {isLineOverride ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const buy = line.supplyPrice;
+                                  const newSell =
+                                    buy > 0
+                                      ? buy * (1 + globalCommission / 100)
+                                      : line.unitPrice;
+                                  setLines((prev) =>
+                                    prev.map((l, i) =>
+                                      i !== index
+                                        ? l
+                                        : {
+                                            ...l,
+                                            commissionPercent: null,
+                                            unitPrice:
+                                              buy > 0 ? newSell : l.unitPrice,
+                                          },
+                                    ),
+                                  );
+                                }}
+                                className="text-[9px] text-primary underline cursor-pointer hover:text-primary/70"
+                                title="Reset to global commission"
+                              >
+                                ↺ global
+                              </button>
+                            ) : (
+                              <span className="text-[9px] text-muted-foreground font-mono">
+                                = {globalCommission}%
+                              </span>
+                            )}
+                          </div>
+                          <USNumberInput
+                            value={line.commissionPercent}
+                            placeholder={String(globalCommission)}
+                            onValueChange={(val) => {
+                              const buy = line.supplyPrice;
+                              const comm =
+                                val !== null ? val : globalCommission;
+                              const newSell =
+                                buy > 0
+                                  ? buy * (1 + comm / 100)
+                                  : line.unitPrice;
+                              setLines((prev) =>
+                                prev.map((l, i) =>
+                                  i !== index
+                                    ? l
+                                    : {
+                                        ...l,
+                                        commissionPercent: val,
+                                        unitPrice:
+                                          buy > 0 ? newSell : l.unitPrice,
+                                      },
+                                ),
+                              );
+                            }}
+                            decimalScale={2}
+                            minDecimalsDisplay={0}
+                            min={0}
+                            max={500}
+                            className={`h-9 w-full rounded-xl border px-3 text-xs font-mono font-bold focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1 ${
+                              isLineOverride
+                                ? "border-amber-400/60 bg-amber-50 text-amber-700 dark:bg-amber-950/20 dark:text-amber-400"
+                                : "border-border bg-card text-foreground"
+                            }`}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="flex w-full items-baseline justify-between gap-2 text-[11px] font-bold text-foreground">
+                            <span>Sale Price excl. tax ($) *</span>
+                            <span className="hidden md:inline text-[9px] font-normal text-primary">
+                              (Client)
+                            </span>
+                          </label>
+                          <USNumberInput
+                            value={line.unitPrice}
+                            onValueChange={(val) =>
+                              updateLine(index, "unitPrice", val ?? 0)
+                            }
+                            decimalScale={4}
+                            minDecimalsDisplay={2}
+                            min={0}
+                            required
+                            className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono font-bold text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                          />
+                        </div>
+
+                        <div className="col-span-2 sm:col-span-1">
+                          <label className="block text-[11px] font-bold text-foreground">
+                            Line Total excl. tax
+                          </label>
+                          <div className="h-9 w-full rounded-xl border border-border bg-secondary/50 px-3 flex items-center font-mono font-black text-primary text-xs mt-1">
+                            {formatUSD(lineSubtotal)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column (4 cols): Sticky Financial Recap */}
+          <div className="lg:col-span-4 min-w-0 lg:sticky lg:top-0 self-start">
+            <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5 max-h-[calc(100dvh-5rem)] overflow-y-auto">
+              <h3 className="text-sm font-black text-primary flex items-center gap-2 pb-3 border-b border-border">
+                <span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">
+                  3
+                </span>
+                Financial Summary
+              </h3>
+
+              {/* Purchase cost & Commission preview */}
+              <div className="rounded-xl bg-secondary/40 border border-border p-3.5 space-y-2">
+                {/* Global commission indicator */}
+                <div className="flex justify-between items-center text-xs pb-2 border-b border-border/60">
+                  <span className="font-bold text-foreground">
+                    Global commission:
+                  </span>
+                  <span className="font-mono font-black text-primary bg-primary/10 px-2 py-0.5 rounded">
+                    {globalCommission}%
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-semibold text-muted-foreground">
+                    Total purchase cost:
+                  </span>
+                  <span className="font-mono font-bold text-foreground">
+                    {formatUSD(totalPurchaseCost)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-semibold text-muted-foreground">
+                    Margin / Commission:
+                  </span>
+                  <span
+                    className={`font-mono font-bold ${
+                      grossMargin >= 0 ? "text-success" : "text-destructive"
+                    }`}
+                  >
+                    {formatUSD(grossMargin)}{" "}
+                    {totalPurchaseCost > 0
+                      ? `(${marginPercent >= 0 ? "+" : ""}${marginPercent.toFixed(1)}%)`
+                      : ""}
+                  </span>
+                </div>
+                <p className="text-[10px] text-muted-foreground pt-1.5 border-t border-border/60">
+                  Total without commission (purchase cost):{" "}
+                  <span className="font-bold text-foreground">
+                    {formatUSD(totalPurchaseCost)}
+                  </span>
+                </p>
+              </div>
+
+              {/* Client-facing totals */}
+              <div className="space-y-3 text-xs">
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Gross Subtotal excl. VAT:</span>
+                  <span className="font-mono font-bold text-foreground">
+                    {formatUSD(financials.grossSubtotal)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-muted-foreground font-semibold shrink-0">
+                    Global Discount (%):
+                  </label>
+                  <div className="w-24">
+                    <USNumberInput
+                      value={globalDiscountPercent}
+                      onValueChange={(val) =>
+                        setGlobalDiscountPercent(val ?? 0)
+                      }
+                      onValidityChange={(v) => setGlobalDiscountValid(v)}
+                      decimalScale={2}
+                      minDecimalsDisplay={0}
+                      min={0}
+                      max={100}
+                      placeholder="0"
+                      className="h-8 w-full rounded-lg border border-border bg-card px-2.5 text-right text-xs font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+                    />
+                  </div>
+                </div>
+
+                {(globalDiscountPercent > 0 || globalDiscountAmount > 0) && (
+                  <>
+                    <div className="flex justify-between text-destructive font-semibold">
+                      <span>Discount Amount ({globalDiscountPercent}%):</span>
+                      <span className="font-mono font-bold">
+                        -{formatUSD(globalDiscountAmount)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-foreground font-semibold pt-1.5 border-t border-border/60">
+                      <span>Net Subtotal excl. VAT:</span>
+                      <span className="font-mono font-bold">
+                        {formatUSD(netSubtotal)}
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                <div className="flex justify-between text-muted-foreground">
+                  <span>VAT Rate:</span>
+                  <span className="font-mono font-bold text-foreground">
+                    {vatRate}%
+                  </span>
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>VAT Amount:</span>
+                  <span className="font-mono font-bold text-foreground">
+                    {formatUSD(vatAmount)}
+                  </span>
+                </div>
+                <div className="pt-3 border-t border-border flex justify-between items-baseline">
+                  <div>
+                    <span className="text-xs font-black uppercase text-foreground">
+                      GRAND TOTAL TTC
+                    </span>
+                    <p className="text-[10px] text-muted-foreground">
+                      Official currency: USD
+                    </p>
+                  </div>
+                  <span className="font-mono text-2xl font-black text-primary">
+                    {formatUSD(grandTotal)}
+                  </span>
+                </div>
+              </div>
+
+              {error && (
+                <p className="text-xs font-bold text-destructive bg-destructive/10 p-2.5 rounded-xl border border-destructive/20">
+                  {error}
                 </p>
               )}
-              <button
-                type="submit"
-                disabled={isSubmitting || isAnyLineUploading}
-                className="w-full inline-flex items-center justify-center gap-2 h-11 rounded-xl bg-success text-success-foreground text-xs font-bold hover:bg-success/90 transition-colors shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <CheckCircle2 className="size-4" />
-                {isAnyLineUploading
-                  ? "Uploading image..."
-                  : isSubmitting
-                  ? isEdit
-                    ? "Saving changes..."
-                    : "Generating..."
-                  : isEdit
-                  ? "Save Changes"
-                  : "Validate & Generate"}
-              </button>
+
+              <div className="pt-3 border-t border-border">
+                {isAnyLineUploading && (
+                  <p className="mb-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                    Image upload in progress... Please wait before saving.
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={isSubmitting || isAnyLineUploading}
+                  className="w-full inline-flex items-center justify-center gap-2 h-11 rounded-xl bg-success text-success-foreground text-xs font-bold hover:bg-success/90 transition-colors shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <CheckCircle2 className="size-4" />
+                  {isAnyLineUploading
+                    ? "Uploading image..."
+                    : isSubmitting
+                      ? isEdit
+                        ? "Saving changes..."
+                        : "Generating..."
+                      : isEdit
+                        ? "Save Changes"
+                        : "Validate & Generate"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Mobile Sticky Quick Summary & Submit */}
-      <div className="lg:hidden sticky bottom-2 rounded-2xl border border-border bg-card/95 backdrop-blur-md p-3.5 z-20 flex items-center justify-between gap-3 shadow-lg">
-        <div>
-          <span className="text-[10px] text-muted-foreground uppercase font-bold block leading-none">
-            Total incl. tax
-          </span>
-          <span className="font-mono text-base font-black text-primary leading-tight">
-            {formatUSD(grandTotal)}
-          </span>
-        </div>
-        <button
-          type="submit"
-          disabled={isSubmitting || isAnyLineUploading}
-          className="h-10 px-5 rounded-xl bg-success text-success-foreground text-xs font-bold hover:bg-success/90 transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <CheckCircle2 className="size-4" />
-          {isAnyLineUploading
-            ? "Uploading..."
-            : isSubmitting
-            ? isEdit
-              ? "Saving..."
-              : "Generating..."
-            : isEdit
-            ? "Save Changes"
-            : "Validate & Generate"}
-        </button>
-      </div>
-    </form>
-
-    {canCreateCatalogItem && (
-      <NewItemDialog
-        open={creatingForLineKey !== null}
-        onClose={() => setCreatingForLineKey(null)}
-        categories={categories}
-        brands={brands}
-        units={units}
-        suppliers={suppliers}
-        clients={clients}
-        defaultClientId={clientId}
-        onCreated={handleNewItemCreated}
-      />
-    )}
-
-    <ResponsiveModal
-      open={showClientChangeConfirm}
-      onClose={() => {
-        if (!isSubmitting) setShowClientChangeConfirm(false);
-      }}
-      title="Change Recipient Client?"
-      maxWidthClass="max-w-md"
-    >
-      <div className="space-y-4">
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          Changing the recipient will assign a new quotation reference to the
-          selected client. Existing quotation items and commercial parameters
-          will be preserved.
-        </p>
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+        {/* Mobile Sticky Quick Summary & Submit */}
+        <div className="lg:hidden sticky bottom-2 rounded-2xl border border-border bg-card/95 backdrop-blur-md p-3.5 z-20 flex items-center justify-between gap-3 shadow-lg">
+          <div>
+            <span className="text-[10px] text-muted-foreground uppercase font-bold block leading-none">
+              Total incl. tax
+            </span>
+            <span className="font-mono text-base font-black text-primary leading-tight">
+              {formatUSD(grandTotal)}
+            </span>
+          </div>
           <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => setShowClientChangeConfirm(false)}
-            className="h-9 px-4 rounded-xl border border-border bg-card text-foreground text-xs font-bold hover:bg-secondary transition-colors cursor-pointer disabled:opacity-50"
+            type="submit"
+            disabled={isSubmitting || isAnyLineUploading}
+            className="h-10 px-5 rounded-xl bg-success text-success-foreground text-xs font-bold hover:bg-success/90 transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => {
-              setShowClientChangeConfirm(false);
-              void executeSubmit();
-            }}
-            className="h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
-            Confirm Change
+            <CheckCircle2 className="size-4" />
+            {isAnyLineUploading
+              ? "Uploading..."
+              : isSubmitting
+                ? isEdit
+                  ? "Saving..."
+                  : "Generating..."
+                : isEdit
+                  ? "Save Changes"
+                  : "Validate & Generate"}
           </button>
         </div>
-      </div>
-    </ResponsiveModal>
+      </form>
+
+      {canCreateCatalogItem && (
+        <NewItemDialog
+          open={creatingForLineKey !== null}
+          onClose={() => setCreatingForLineKey(null)}
+          categories={categories}
+          brands={brands}
+          units={units}
+          suppliers={suppliers}
+          clients={clients}
+          defaultClientId={clientId}
+          onCreated={handleNewItemCreated}
+        />
+      )}
+
+      <ResponsiveModal
+        open={showClientChangeConfirm}
+        onClose={() => {
+          if (!isSubmitting) setShowClientChangeConfirm(false);
+        }}
+        title="Change Recipient Client?"
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Changing the recipient will assign a new quotation reference to the
+            selected client. Existing quotation items and commercial parameters
+            will be preserved.
+          </p>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => setShowClientChangeConfirm(false)}
+              className="h-9 px-4 rounded-xl border border-border bg-card text-foreground text-xs font-bold hover:bg-secondary transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                setShowClientChangeConfirm(false);
+                void executeSubmit();
+              }}
+              className="h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
+              Confirm Change
+            </button>
+          </div>
+        </div>
+      </ResponsiveModal>
     </>
   );
 }
