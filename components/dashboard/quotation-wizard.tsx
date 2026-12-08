@@ -32,7 +32,10 @@ import { USNumberInput } from "@/components/dashboard/ui/us-number-input";
 import { QuotationPdfActions } from "@/components/dashboard/quotation-pdf-actions";
 import { NewItemDialog } from "@/components/dashboard/new-item-dialog";
 import { ResponsiveModal } from "@/components/dashboard/ui/responsive-modal";
-import { isQuotationEditable } from "@/lib/quotation-utils";
+import {
+  computeDocumentFinancials,
+  isQuotationEditable,
+} from "@/lib/quotation-utils";
 import type { QuotationRecord, QuotationLineItem } from "@/lib/db/quotations";
 import type { QuotationDraftLineInput } from "@/lib/rfq-import-types";
 
@@ -644,6 +647,7 @@ export function QuotationWizard({
       ...line,
       itemId: item.id,
       brand: item.brandName?.trim() || "",
+      brandImageUrl: item.catalogImageUrl ?? null,
       description: item.designation
         ? `${item.designation} — ${item.description}`
         : item.description,
@@ -960,6 +964,16 @@ export function QuotationWizard({
 
     if (isAnyLineUploading) {
       setError("Veuillez attendre la fin du téléversement des images.");
+      return;
+    }
+
+    if (
+      !globalDiscountValid ||
+      !Number.isFinite(globalDiscountPercent) ||
+      globalDiscountPercent < 0 ||
+      globalDiscountPercent > 100
+    ) {
+      setError("Global discount percentage must be between 0 and 100.");
       return;
     }
 
