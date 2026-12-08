@@ -172,7 +172,7 @@ export async function generateStatementPdf(
       color: BLACK,
     });
 
-    page.drawText(`NIF N° : ${company.impotNumber || "A2609081A"}`, {
+    page.drawText(`Website : ${websiteUrl}`, {
       x: companyX,
       y: 734.8,
       size: 7.32,
@@ -180,7 +180,7 @@ export async function generateStatementPdf(
       color: BLACK,
     });
 
-    page.drawText(`Website : ${websiteUrl}`, {
+    page.drawText(`NIF N° : ${company.impotNumber || "A2609081A"}`, {
       x: companyX,
       y: 725.6,
       size: 7.32,
