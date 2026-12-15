@@ -1,6 +1,7 @@
 import { requireSession } from "@/lib/auth";
 import { getClients } from "@/lib/db/clients";
-import { getItems } from "@/lib/db/items";
+import { getItems, getItemCategories, getBrands, getUnits } from "@/lib/db/items";
+import { getSuppliers } from "@/lib/db/suppliers";
 import { getQuotationById, checkQuotationEligibility } from "@/lib/db/quotations";
 import { QuotationWizard } from "@/components/dashboard/quotation-wizard";
 import { PageHeader } from "@/components/dashboard/ui/page-header";
@@ -15,11 +16,16 @@ export default async function EditQuotationPage({
   await requireSession(["SUPER_ADMIN", "ADMIN"]);
   const { id } = await params;
 
-  const [quotation, clients, items] = await Promise.all([
-    getQuotationById(id),
-    getClients(),
-    getItems({ activeOnly: true }),
-  ]);
+  const [quotation, clients, items, categories, brands, units, suppliers] =
+    await Promise.all([
+      getQuotationById(id),
+      getClients(),
+      getItems({ activeOnly: true }),
+      getItemCategories(),
+      getBrands(),
+      getUnits(),
+      getSuppliers(),
+    ]);
 
   if (!quotation) {
     return (
@@ -87,6 +93,10 @@ export default async function EditQuotationPage({
         initialLines={quotation.items || []}
         clients={clients}
         items={items}
+        categories={categories}
+        brands={brands}
+        units={units}
+        suppliers={suppliers}
       />
     </div>
   );

@@ -1286,6 +1286,131 @@ export async function deleteItemIdentifier(id: string): Promise<void> {
   await sql`DELETE FROM item_identifiers WHERE id = ${id}::uuid`;
 }
 
+export interface ClientCodeInput {
+  id?: string;
+  clientId: string;
+  value: string;
+}
+
+export async function syncItemClientCodes(
+  itemId: string,
+  clientCodes: ClientCodeInput[],
+): Promise<void> {
+  const cleaned = clientCodes
+    .map((cc) => ({
+      id: cc.id,
+      clientId: cc.clientId?.trim() ?? "",
+      value: cc.value?.trim() ?? "",
+    }))
+    .filter((cc) => cc.value.length > 0);
+
+  for (const cc of cleaned) {
+    if (!cc.clientId) {
+      throw new Error("A client must be selected for every client code.");
+    }
+  }
+
+  const seen = new Set<string>();
+  for (const cc of cleaned) {
+    const key = `${cc.clientId}:${normalizeCode(cc.value)}`;
+    if (seen.has(key)) {
+      throw new Error(
+        `Duplicate client code "${cc.value}" for the same client.`,
+      );
+    }
+    seen.add(key);
+  }
+
+  const existingRows = await sql`
+    SELECT id, client_id as "clientId", value, value_normalized as "valueNormalized"
+    FROM item_identifiers
+    WHERE item_id = ${itemId}::uuid
+      AND kind = 'CLIENT_CODE'
+  `;
+  const existing = existingRows as unknown as Array<{
+    id: string;
+    clientId: string | null;
+    value: string;
+    valueNormalized: string;
+  }>;
+
+  const existingById = new Map(existing.map((row) => [row.id, row]));
+  const keptIds = new Set(
+    cleaned.map((cc) => cc.id).filter((id): id is string => Boolean(id)),
+  );
+
+  // Delete removed CLIENT_CODE rows first to avoid transient unique constraint collisions
+  for (const row of existing) {
+    if (!keptIds.has(row.id)) {
+      await sql`
+        DELETE FROM item_identifiers
+        WHERE id = ${row.id}::uuid
+          AND item_id = ${itemId}::uuid
+          AND kind = 'CLIENT_CODE'
+      `;
+    }
+  }
+
+  // Update modified CLIENT_CODE rows in-place, preserving identifier IDs
+  for (const cc of cleaned) {
+    if (!cc.id) continue;
+    const prev = existingById.get(cc.id);
+    if (!prev) continue;
+    const valueNorm = normalizeCode(cc.value);
+    if (
+      prev.clientId !== cc.clientId ||
+      prev.value !== cc.value ||
+      prev.valueNormalized !== valueNorm
+    ) {
+      try {
+        await sql`
+          UPDATE item_identifiers
+          SET client_id = ${cc.clientId}::uuid,
+              value = ${cc.value},
+              value_normalized = ${valueNorm}
+          WHERE id = ${cc.id}::uuid
+            AND item_id = ${itemId}::uuid
+            AND kind = 'CLIENT_CODE'
+        `;
+      } catch (err: unknown) {
+        const dbErr = err as { code?: string };
+        if (dbErr?.code === "23505") {
+          throw new Error(
+            `Client code "${cc.value}" is already assigned to another item for this client.`,
+          );
+        }
+        throw err;
+      }
+    }
+  }
+
+  // Insert newly added CLIENT_CODE rows
+  for (const cc of cleaned) {
+    if (cc.id && existingById.has(cc.id)) continue;
+    const valueNorm = normalizeCode(cc.value);
+    try {
+      await sql`
+        INSERT INTO item_identifiers (item_id, kind, client_id, value, value_normalized)
+        VALUES (
+          ${itemId}::uuid,
+          'CLIENT_CODE',
+          ${cc.clientId}::uuid,
+          ${cc.value},
+          ${valueNorm}
+        )
+      `;
+    } catch (err: unknown) {
+      const dbErr = err as { code?: string };
+      if (dbErr?.code === "23505") {
+        throw new Error(
+          `Client code "${cc.value}" is already assigned to another item for this client.`,
+        );
+      }
+      throw err;
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Supplier offers — history-aware (atomic CTE, no transaction() needed)
 // ---------------------------------------------------------------------------

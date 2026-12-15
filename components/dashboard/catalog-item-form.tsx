@@ -18,13 +18,28 @@ import type {
 } from "@/lib/db/items";
 import type { ClientRecord } from "@/lib/db/clients";
 import type { SupplierRecord } from "@/lib/db/suppliers";
-import { createItemAction, updateItemAction } from "@/actions/items";
+import {
+  createItemAction,
+  syncItemClientCodesAction,
+  updateItemAction,
+} from "@/actions/items";
 import { validateOptionalCatalogPrice } from "@/lib/rfq-import-types";
 import { USNumberInput } from "@/components/dashboard/ui/us-number-input";
 
 interface ClientCodeRow {
+  id?: string;
   clientId: string;
   value: string;
+}
+
+function extractClientCodeRows(item?: ItemRecord | null): ClientCodeRow[] {
+  return (item?.identifiers ?? [])
+    .filter((ident) => ident.kind === "CLIENT_CODE")
+    .map((ident) => ({
+      id: ident.id,
+      clientId: ident.clientId ?? "",
+      value: ident.value,
+    }));
 }
 
 function SpecsEditor({
@@ -215,7 +230,10 @@ export function CatalogItemForm({
   const [specs, setSpecs] = useState<Record<string, string>>(
     isEdit ? (initialItem.specs ?? {}) : {},
   );
-  const [clientCodes, setClientCodes] = useState<ClientCodeRow[]>([]);
+  const [clientCodes, setClientCodes] = useState<ClientCodeRow[]>(() =>
+    isEdit ? extractClientCodeRows(initialItem) : [],
+  );
+  const [clientCodesTouched, setClientCodesTouched] = useState(false);
 
   // Product Image state
   const [catalogImageUrl, setCatalogImageUrl] = useState<string | null>(
@@ -262,6 +280,9 @@ export function CatalogItemForm({
     }
     if (!catalogImageTouched && initialItem.catalogImageUrl !== undefined) {
       setCatalogImageUrl(initialItem.catalogImageUrl ?? null);
+    }
+    if (!clientCodesTouched && initialItem.identifiers !== undefined) {
+      setClientCodes(extractClientCodeRows(initialItem));
     }
   }
 
@@ -372,6 +393,22 @@ export function CatalogItemForm({
       return;
     }
 
+    const hasMissingClient = clientCodes.some(
+      (cc) => cc.value.trim() !== "" && !cc.clientId,
+    );
+    if (hasMissingClient) {
+      setFormError("Please select a client for every client code.");
+      return;
+    }
+
+    const cleanClientCodes = clientCodes
+      .filter((cc) => cc.clientId && cc.value.trim() !== "")
+      .map((cc) => ({
+        id: cc.id,
+        clientId: cc.clientId,
+        value: cc.value.trim(),
+      }));
+
     startSubmit(async () => {
       if (isEdit && initialItem) {
         const res = await updateItemAction(initialItem.id, {
@@ -388,8 +425,26 @@ export function CatalogItemForm({
         });
         if (!res.success) {
           setFormError(res.error || "Update failed.");
-        } else if (res.item) {
-          onSaved(res.item, "edit");
+          return;
+        }
+
+        let finalItem = res.item;
+        if (clientCodesTouched) {
+          const syncRes = await syncItemClientCodesAction(
+            initialItem.id,
+            cleanClientCodes,
+          );
+          if (!syncRes.success) {
+            setFormError(syncRes.error || "Failed to update client codes.");
+            return;
+          }
+          if (syncRes.item) {
+            finalItem = syncRes.item;
+          }
+        }
+
+        if (finalItem) {
+          onSaved(finalItem, "edit");
         }
       } else {
         const offerSupplyFallback =
@@ -406,10 +461,6 @@ export function CatalogItemForm({
             : offerSupplyFallback && offerSupplyFallback.ok
               ? offerSupplyFallback.value
               : null;
-
-        const cleanClientCodes = clientCodes.filter(
-          (cc) => cc.clientId && cc.value.trim() !== "",
-        );
 
         const res = await createItemAction({
           designation,
@@ -680,23 +731,24 @@ export function CatalogItemForm({
           <SpecsEditor value={specs} onChange={setSpecs} />
         </fieldset>
 
-        {/* Section: Client Codes (create only) */}
-        {!isEdit && (
-          <fieldset>
-            <legend className="text-xs font-black text-primary uppercase tracking-wide mb-3">
-              Client Codes{" "}
-              <span className="text-muted-foreground font-normal normal-case">
-                (optional)
-              </span>
-            </legend>
-            <ClientCodesEditor
-              value={clientCodes}
-              onChange={setClientCodes}
-              clients={clients}
-              defaultClientId={defaultClientId}
-            />
-          </fieldset>
-        )}
+        {/* Section: Client Codes */}
+        <fieldset>
+          <legend className="text-xs font-black text-primary uppercase tracking-wide mb-3">
+            Client Codes{" "}
+            <span className="text-muted-foreground font-normal normal-case">
+              (optional)
+            </span>
+          </legend>
+          <ClientCodesEditor
+            value={clientCodes}
+            onChange={(next) => {
+              setClientCodes(next);
+              setClientCodesTouched(true);
+            }}
+            clients={clients}
+            defaultClientId={defaultClientId}
+          />
+        </fieldset>
 
         {/* Section: Supplier Offer (create only) */}
         {!isEdit && suppliers.length > 0 && (

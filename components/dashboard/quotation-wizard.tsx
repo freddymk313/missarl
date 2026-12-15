@@ -84,6 +84,11 @@ interface LineItemDraft {
   _supplierOfferId?: string | null;
 }
 
+type CatalogItemDialogState =
+  | { mode: "create"; lineKey: string }
+  | { mode: "edit"; lineKey: string; itemId: string }
+  | null;
+
 const MAX_CLIENT_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
 const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png"]);
 let draftKeyCounter = 0;
@@ -126,11 +131,13 @@ function CatalogItemCombobox({
   selectedItemId,
   onSelect,
   onCreateNewItem,
+  onEditItem,
 }: {
   items: ItemRecord[];
   selectedItemId?: string;
   onSelect: (item: ItemRecord | null) => void;
   onCreateNewItem?: () => void;
+  onEditItem?: (item: ItemRecord) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -189,18 +196,36 @@ function CatalogItemCombobox({
               {selectedItem.designation || selectedItem.description}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              onSelect(null);
-              setSearchTerm("");
-              setIsOpen(true);
-            }}
-            className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0 cursor-pointer"
-            title="Deselect item"
-          >
-            <X className="size-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            {onEditItem && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onEditItem(selectedItem);
+                }}
+                className="p-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors shrink-0 cursor-pointer"
+                title="Edit catalog item"
+                aria-label="Edit catalog item"
+              >
+                <Pencil className="size-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onSelect(null);
+                setSearchTerm("");
+                setIsOpen(true);
+              }}
+              className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0 cursor-pointer"
+              title="Deselect item"
+              aria-label="Deselect item"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
         </div>
       ) : (
         <div className="relative">
@@ -325,11 +350,10 @@ export function QuotationWizard({
   const router = useRouter();
   const isEdit = mode === "edit" && !!initialQuotation;
 
-  // Local catalog items state so newly created items appear immediately without reload
+  // Local catalog items state so newly created or edited items appear immediately without reload
   const [catalogItems, setCatalogItems] = useState<ItemRecord[]>(items);
-  const [creatingForLineKey, setCreatingForLineKey] = useState<string | null>(
-    null,
-  );
+  const [catalogItemDialog, setCatalogItemDialog] =
+    useState<CatalogItemDialogState>(null);
   const [itemCreatedNotice, setItemCreatedNotice] = useState<string | null>(
     null,
   );
@@ -678,21 +702,68 @@ export function QuotationWizard({
     );
   };
 
-  const handleNewItemCreated = (newItem: ItemRecord) => {
+  const handleCatalogItemSaved = (
+    savedItem: ItemRecord,
+    savedMode: "create" | "edit",
+  ) => {
+    const previousItem = catalogItems.find(
+      (existing) => existing.id === savedItem.id,
+    );
+
+    if (savedMode === "edit") {
+      setCatalogItems((prev) =>
+        prev.map((item) => (item.id === savedItem.id ? savedItem : item)),
+      );
+      const prevCatalogImageUrl = previousItem?.catalogImageUrl ?? null;
+      setLines((prev) =>
+        prev.map((line) => {
+          if (line.itemId !== savedItem.id) return line;
+          const refreshed = applyCatalogItemToLine(line, savedItem);
+          const lineImage = line.brandImageUrl ?? null;
+          const hasManualImage =
+            lineImage !== null && lineImage !== prevCatalogImageUrl;
+          const hasSupplierSnapshot = Boolean(
+            line._supplierOfferId || line._supplierCurrencySnapshot,
+          );
+          return {
+            ...refreshed,
+            brandImageUrl: hasManualImage
+              ? line.brandImageUrl
+              : refreshed.brandImageUrl,
+            supplyPrice: hasSupplierSnapshot
+              ? line.supplyPrice
+              : refreshed.supplyPrice,
+            _supplierPriceSnapshot: hasSupplierSnapshot
+              ? line._supplierPriceSnapshot
+              : null,
+            _baseCostUsdSnapshot: hasSupplierSnapshot
+              ? line._baseCostUsdSnapshot
+              : null,
+          };
+        }),
+      );
+      setCatalogItemDialog(null);
+      setItemCreatedNotice(
+        "Catalog item updated and quotation line synchronized.",
+      );
+      return;
+    }
+
     setCatalogItems((prev) => [
-      newItem,
-      ...prev.filter((existing) => existing.id !== newItem.id),
+      savedItem,
+      ...prev.filter((existing) => existing.id !== savedItem.id),
     ]);
-    if (creatingForLineKey) {
+    if (catalogItemDialog?.mode === "create") {
+      const targetLineKey = catalogItemDialog.lineKey;
       setLines((prev) =>
         prev.map((line) =>
-          line._key === creatingForLineKey
-            ? applyCatalogItemToLine(line, newItem)
+          line._key === targetLineKey
+            ? applyCatalogItemToLine(line, savedItem)
             : line,
         ),
       );
     }
-    setCreatingForLineKey(null);
+    setCatalogItemDialog(null);
     setItemCreatedNotice(
       "Item successfully created and added to the quotation.",
     );
@@ -1418,7 +1489,21 @@ export function QuotationWizard({
                             }
                             onCreateNewItem={
                               canCreateCatalogItem
-                                ? () => setCreatingForLineKey(line._key)
+                                ? () =>
+                                    setCatalogItemDialog({
+                                      mode: "create",
+                                      lineKey: line._key,
+                                    })
+                                : undefined
+                            }
+                            onEditItem={
+                              canCreateCatalogItem
+                                ? (item) =>
+                                    setCatalogItemDialog({
+                                      mode: "edit",
+                                      lineKey: line._key,
+                                      itemId: item.id,
+                                    })
                                 : undefined
                             }
                           />
@@ -1947,15 +2032,21 @@ export function QuotationWizard({
 
       {canCreateCatalogItem && (
         <NewItemDialog
-          open={creatingForLineKey !== null}
-          onClose={() => setCreatingForLineKey(null)}
+          open={catalogItemDialog !== null}
+          mode={catalogItemDialog?.mode ?? "create"}
+          itemId={
+            catalogItemDialog?.mode === "edit"
+              ? catalogItemDialog.itemId
+              : null
+          }
+          onClose={() => setCatalogItemDialog(null)}
           categories={categories}
           brands={brands}
           units={units}
           suppliers={suppliers}
           clients={clients}
           defaultClientId={clientId}
-          onCreated={handleNewItemCreated}
+          onSaved={handleCatalogItemSaved}
         />
       )}
 

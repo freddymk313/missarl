@@ -14,6 +14,7 @@ import {
   deleteItem,
   addItemIdentifier,
   deleteItemIdentifier,
+  syncItemClientCodes,
   addSupplierOffer,
   upsertExchangeRate,
   findOrCreateBrand,
@@ -498,6 +499,34 @@ export async function deleteItemIdentifierAction(identifierId: string) {
   } catch (err: unknown) {
     const message =
       err instanceof Error ? err.message : "Failed to remove identifier.";
+    return { success: false, error: message };
+  }
+}
+
+export async function syncItemClientCodesAction(
+  itemId: string,
+  clientCodes: Array<{ id?: string; clientId: string; value: string }>,
+) {
+  const session = await requireSession(["SUPER_ADMIN", "ADMIN"]);
+  try {
+    await syncItemClientCodes(itemId, clientCodes);
+    await logAudit({
+      userId: session.id,
+      action: "ITEM_IDENTIFIERS_SYNCED",
+      entityType: "ITEM",
+      entityId: itemId,
+      details: {
+        clientCodeCount: clientCodes.filter((c) => c.value.trim()).length,
+      },
+    });
+    revalidatePath("/dashboard/items");
+    revalidatePath("/dashboard/quotes/new");
+    const fullItem = await getItemById(itemId);
+    if (!fullItem) return { success: false, error: "Item not found." };
+    return { success: true, item: fullItem };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "Failed to update client codes.";
     return { success: false, error: message };
   }
 }
