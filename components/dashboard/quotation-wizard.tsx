@@ -1358,7 +1358,7 @@ export function QuotationWizard({
                       className="p-3.5 sm:p-4 rounded-xl border border-border bg-secondary/20 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs font-bold text-muted-foreground">
-                        <span className="text-primary font-black">
+                        <span className="font-mono text-xs font-black bg-primary text-primary-foreground px-2 py-0.5 rounded-md">
                           Line #{index + 1}
                         </span>
                         <div className="flex items-center gap-1.5">
