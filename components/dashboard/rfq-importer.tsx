@@ -44,7 +44,7 @@ import {
   REVIEW_GROUP_ORDER,
   validateReviewLinesForQuote,
   type EditableRFQReviewLine,
-  type RFQCatalogPrice,
+  type RFQCatalogItemData,
 } from "@/lib/rfq-draft-builder";
 
 interface RFQImporterProps {
@@ -496,19 +496,21 @@ export function RFQImporter({
       return;
     }
 
-    const catalogPriceByItemId = new Map<string, RFQCatalogPrice>(
+    const catalogItemById = new Map<string, RFQCatalogItemData>(
       catalogItems.map((item) => [
         item.id,
         {
           supplyPrice: item.supplyPrice ?? null,
           quotedPrice: item.quotedPrice ?? null,
+          brandName: item.brandName ?? null,
+          catalogImageUrl: item.catalogImageUrl ?? null,
         },
       ]),
     );
 
     const orderedDrafts = buildOrderedQuotationDraftLines(
       reviewLines,
-      catalogPriceByItemId,
+      catalogItemById,
     );
     setPreparedDraftLines(orderedDrafts);
     setBlockingLineNumbers([]);

@@ -200,10 +200,14 @@ export function validateReviewLinesForQuote(
   return { ok: true };
 }
 
-export interface RFQCatalogPrice {
+export interface RFQCatalogItemData {
   supplyPrice: number | null;
   quotedPrice?: number | null;
+  brandName?: string | null;
+  catalogImageUrl?: string | null;
 }
+
+export type RFQCatalogPrice = RFQCatalogItemData;
 
 export interface ResolvedRFQQuotationPrices {
   supplyPrice: number;
@@ -263,7 +267,7 @@ export function resolveRFQQuotationPrices(
  */
 export function buildOrderedQuotationDraftLines(
   lines: EditableRFQReviewLine[],
-  catalogPriceByItemId?: ReadonlyMap<string, RFQCatalogPrice>
+  catalogItemById?: ReadonlyMap<string, RFQCatalogItemData>
 ): QuotationDraftLineInput[] {
   return [...lines]
     .filter((l) => l.includedInQuote)
@@ -283,22 +287,25 @@ export function buildOrderedQuotationDraftLines(
           ? line.linkedItemId
           : undefined;
 
-      let catalogPrices: RFQCatalogPrice | null = null;
+      const catalogItem = linkedItemId
+        ? (catalogItemById?.get(linkedItemId) ?? null)
+        : null;
+
+      let catalogPrices: RFQCatalogItemData | null = null;
       if (linkedItemId) {
-        const fromMap = catalogPriceByItemId?.get(linkedItemId) ?? null;
         if (line.createdInSession) {
           catalogPrices = {
             supplyPrice:
               line.createdSupplyPrice !== undefined
                 ? line.createdSupplyPrice
-                : (fromMap?.supplyPrice ?? null),
+                : (catalogItem?.supplyPrice ?? null),
             quotedPrice:
               line.createdQuotedPrice !== undefined
                 ? line.createdQuotedPrice
-                : (fromMap?.quotedPrice ?? null),
+                : (catalogItem?.quotedPrice ?? null),
           };
         } else {
-          catalogPrices = fromMap;
+          catalogPrices = catalogItem;
         }
       }
 
@@ -313,8 +320,8 @@ export function buildOrderedQuotationDraftLines(
         supplyPrice: resolvedPrices.supplyPrice,
         discountPercent: 0,
         commissionPercent: resolvedPrices.commissionPercent,
-        brand: "",
-        brandImageUrl: null,
+        brand: catalogItem?.brandName?.trim() || "",
+        brandImageUrl: catalogItem?.catalogImageUrl ?? null,
       };
     });
 }
