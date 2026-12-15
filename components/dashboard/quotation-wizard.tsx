@@ -58,6 +58,7 @@ interface QuotationWizardProps {
   // Optional prefill from RFQ Import Assistant (create mode)
   initialDraftLines?: QuotationDraftLineInput[];
   initialRfqNumber?: string;
+  onCatalogItemSaved?: (item: ItemRecord) => void;
   onBack?: () => void;
   backLabel?: string;
 }
@@ -344,6 +345,7 @@ export function QuotationWizard({
   initialLines,
   initialDraftLines,
   initialRfqNumber,
+  onCatalogItemSaved,
   onBack,
   backLabel,
 }: QuotationWizardProps) {
@@ -743,6 +745,7 @@ export function QuotationWizard({
         }),
       );
       setCatalogItemDialog(null);
+      onCatalogItemSaved?.(savedItem);
       setItemCreatedNotice(
         "Catalog item updated and quotation line synchronized.",
       );
@@ -764,6 +767,7 @@ export function QuotationWizard({
       );
     }
     setCatalogItemDialog(null);
+    onCatalogItemSaved?.(savedItem);
     setItemCreatedNotice(
       "Item successfully created and added to the quotation.",
     );
@@ -2039,6 +2043,23 @@ export function QuotationWizard({
               ? catalogItemDialog.itemId
               : null
           }
+          initialDraft={(() => {
+            if (catalogItemDialog?.mode !== "create") return null;
+            const targetLine = lines.find(
+              (l) => l._key === catalogItemDialog.lineKey,
+            );
+            if (!targetLine) return null;
+            const rawDesc = targetLine.description.trim();
+            const sepIdx = rawDesc.indexOf(" — ");
+            return {
+              designation:
+                sepIdx > 0 ? rawDesc.slice(0, sepIdx).trim() : undefined,
+              description:
+                sepIdx > 0 ? rawDesc.slice(sepIdx + 3).trim() : rawDesc,
+              unitCode: targetLine.unit || undefined,
+              brandName: targetLine.brand.trim() || undefined,
+            };
+          })()}
           onClose={() => setCatalogItemDialog(null)}
           categories={categories}
           brands={brands}

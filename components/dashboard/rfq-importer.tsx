@@ -20,7 +20,13 @@ import {
   ExternalLink,
 } from "lucide-react";
 import type { ClientRecord } from "@/lib/db/clients";
-import type { ItemRecord, UnitRecord } from "@/lib/db/items";
+import type {
+  BrandRecord,
+  CategoryRecord,
+  ItemRecord,
+  UnitRecord,
+} from "@/lib/db/items";
+import type { SupplierRecord } from "@/lib/db/suppliers";
 import { QuotationWizard } from "@/components/dashboard/quotation-wizard";
 import { formatUSD } from "@/lib/number-format";
 import { USNumberInput } from "@/components/dashboard/ui/us-number-input";
@@ -50,7 +56,10 @@ import {
 interface RFQImporterProps {
   clients: ClientRecord[];
   initialItems: ItemRecord[];
+  categories: CategoryRecord[];
+  brands: BrandRecord[];
   units: UnitRecord[];
+  suppliers: SupplierRecord[];
   preselectedClientId?: string;
 }
 
@@ -123,7 +132,10 @@ function isAllowedClientFile(file: File): boolean {
 export function RFQImporter({
   clients,
   initialItems,
+  categories,
+  brands,
   units: initialUnits,
+  suppliers,
   preselectedClientId,
 }: RFQImporterProps) {
   const [stage, setStage] = useState<ImporterStage>("upload");
@@ -517,6 +529,18 @@ export function RFQImporter({
     setStage("wizard");
   };
 
+  const handleCatalogItemSaved = (savedItem: ItemRecord) => {
+    setCatalogItems((prev) => {
+      const exists = prev.some((existing) => existing.id === savedItem.id);
+      if (exists) {
+        return prev.map((existing) =>
+          existing.id === savedItem.id ? savedItem : existing,
+        );
+      }
+      return [savedItem, ...prev];
+    });
+  };
+
   // ── Stage 4: Prefilled Existing QuotationWizard ───────────────────────────
   if (stage === "wizard") {
     return (
@@ -542,9 +566,14 @@ export function RFQImporter({
         <QuotationWizard
           clients={clients}
           items={catalogItems}
+          categories={categories}
+          brands={brands}
+          units={units}
+          suppliers={suppliers}
           preselectedClientId={clientId}
           initialDraftLines={preparedDraftLines}
           initialRfqNumber={analysisMeta?.clientRfqReference || undefined}
+          onCatalogItemSaved={handleCatalogItemSaved}
           onBack={() => setStage("review")}
           backLabel="Back to RFQ lines review"
         />

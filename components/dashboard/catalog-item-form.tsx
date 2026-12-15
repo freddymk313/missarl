@@ -168,9 +168,17 @@ function ClientCodesEditor({
   );
 }
 
+export interface CatalogItemDraftPrefill {
+  designation?: string;
+  description?: string;
+  unitCode?: string;
+  brandName?: string;
+}
+
 export interface CatalogItemFormProps {
   mode: "create" | "edit";
   initialItem?: ItemRecord | null;
+  initialDraft?: CatalogItemDraftPrefill | null;
   categories: CategoryRecord[];
   brands: BrandRecord[];
   units: UnitRecord[];
@@ -184,6 +192,7 @@ export interface CatalogItemFormProps {
 export function CatalogItemForm({
   mode,
   initialItem,
+  initialDraft,
   categories,
   brands,
   units,
@@ -204,22 +213,27 @@ export function CatalogItemForm({
     : null;
 
   const [designation, setDesignation] = useState(
-    isEdit ? (initialItem.designation ?? "") : "",
+    isEdit ? (initialItem.designation ?? "") : (initialDraft?.designation ?? ""),
   );
   const [description, setDescription] = useState(
-    isEdit ? initialItem.description : "",
+    isEdit ? initialItem.description : (initialDraft?.description ?? ""),
   );
   const [categoryId, setCategoryId] = useState(
     isEdit ? (initialItem.categoryId ?? "") : "",
   );
   const [brandName, setBrandName] = useState(
-    isEdit ? (initialItem.brandName ?? "") : "",
+    isEdit ? (initialItem.brandName ?? "") : (initialDraft?.brandName ?? ""),
   );
   const [mpn, setMpn] = useState(
     isEdit ? (initialItem.manufacturerPartNumber ?? "") : "",
   );
   const [unitCode, setUnitCode] = useState(
-    isEdit ? (initialItem.unitCode ?? "EA") : (units[0]?.code ?? "EA"),
+    isEdit
+      ? (initialItem.unitCode ?? "EA")
+      : initialDraft?.unitCode &&
+          units.some((u) => u.code === initialDraft.unitCode)
+        ? initialDraft.unitCode
+        : (units[0]?.code ?? "EA"),
   );
   const [supplyPrice, setSupplyPrice] = useState<number | null>(initialSupply);
   const [quotedPrice, setQuotedPrice] = useState<number | null>(

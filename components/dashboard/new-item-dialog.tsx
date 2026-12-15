@@ -11,13 +11,17 @@ import type {
 import type { ClientRecord } from "@/lib/db/clients";
 import type { SupplierRecord } from "@/lib/db/suppliers";
 import { getItemAction } from "@/actions/items";
-import { CatalogItemForm } from "@/components/dashboard/catalog-item-form";
+import {
+  CatalogItemForm,
+  type CatalogItemDraftPrefill,
+} from "@/components/dashboard/catalog-item-form";
 import { ResponsiveModal } from "@/components/dashboard/ui/responsive-modal";
 
 export interface NewItemDialogProps {
   open: boolean;
   mode?: "create" | "edit";
   itemId?: string | null;
+  initialDraft?: CatalogItemDraftPrefill | null;
   onClose: () => void;
   categories: CategoryRecord[];
   brands: BrandRecord[];
@@ -148,6 +152,7 @@ export function NewItemDialog({
   open,
   mode = "create",
   itemId,
+  initialDraft,
   onClose,
   categories,
   brands,
@@ -171,6 +176,7 @@ export function NewItemDialog({
         <CatalogItemForm
           key="create-new-item"
           mode="create"
+          initialDraft={initialDraft}
           categories={categories}
           brands={brands}
           units={units}
