@@ -5,14 +5,19 @@ import { requireSession } from "@/lib/auth";
 import {
   createDeliveryBatch,
   updateDeliveryNoteStatus,
+  updateDeliveryNoteDate,
   getDeliveryNotes,
   getDeliveryNoteById,
   DeliveryBatchItemInput,
 } from "@/lib/db/delivery-notes";
+import { logAudit } from "@/lib/db/audit";
+import { validateIsoCalendarDate } from "@/lib/date-utils";
 
 export async function createDeliveryBatchAction(payload: {
   orderId: string;
   deliveryDate?: string;
+  invoiceIssueDate?: string;
+  invoiceDueDate?: string;
   carrierName?: string;
   driverName?: string;
   vehiclePlate?: string;
@@ -82,6 +87,51 @@ export async function updateDeliveryNoteStatusAction(
     return { success: true, deliveryNote: updated };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur de mise à jour du statut du bon de livraison.";
+    return { success: false, error: message };
+  }
+}
+
+export async function updateDeliveryNoteDateAction(payload: {
+  deliveryNoteId: string;
+  deliveryDate: string;
+  reason?: string;
+  expectedUpdatedAt?: string;
+}) {
+  const session = await requireSession(["SUPER_ADMIN", "ADMIN"]);
+
+  if (!payload.deliveryNoteId) {
+    return { success: false, error: "Delivery note ID is missing." };
+  }
+
+  const delCheck = validateIsoCalendarDate(payload.deliveryDate, "Delivery Date");
+  if (!delCheck.ok) return { success: false, error: delCheck.error };
+
+  try {
+    const result = await updateDeliveryNoteDate({
+      deliveryNoteId: payload.deliveryNoteId,
+      deliveryDate: delCheck.value,
+      expectedUpdatedAt: payload.expectedUpdatedAt,
+    });
+
+    await logAudit({
+      userId: session.id,
+      action: "DELIVERY_NOTE_DATE_UPDATED",
+      entityType: "DELIVERY_NOTE",
+      entityId: payload.deliveryNoteId,
+      details: {
+        blNumber: result.deliveryNote.blNumber,
+        previousDeliveryDate: result.previousDeliveryDate,
+        newDeliveryDate: delCheck.value,
+        reason: payload.reason?.trim() || null,
+      },
+    });
+
+    revalidatePath("/dashboard/orders");
+    revalidatePath(`/dashboard/clients/${result.deliveryNote.clientId}`);
+    return { success: true, deliveryNote: result.deliveryNote };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "Failed to update delivery note date.";
     return { success: false, error: message };
   }
 }

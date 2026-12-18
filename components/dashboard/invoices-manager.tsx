@@ -15,13 +15,16 @@ import {
   Check,
   AlertTriangle,
   TrendingUp,
+  CalendarClock,
 } from "lucide-react";
 import { InvoiceRecord } from "@/lib/db/invoices";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import {
   cancelInvoiceAction,
   updateInvoiceNormalizedNumberAction,
+  updateInvoiceDatesAction,
 } from "@/actions/invoices";
+import { EditDocumentDatesModal } from "@/components/dashboard/ui/edit-document-dates-modal";
 import { RefChip } from "@/components/dashboard/ui/ref-chip";
 import { MoneyText } from "@/components/dashboard/ui/money-text";
 import { DetailSheet } from "@/components/dashboard/ui/detail-sheet";
@@ -46,6 +49,9 @@ export function InvoicesManager({ initialInvoices }: InvoicesManagerProps) {
   const [normalizedInput, setNormalizedInput] = useState("");
   const [isSavingNormalized, setIsSavingNormalized] = useState(false);
   const [normalizedSaved, setNormalizedSaved] = useState(false);
+  const [editingDatesInvoice, setEditingDatesInvoice] =
+    useState<InvoiceRecord | null>(null);
+  const [dateUpdateNotice, setDateUpdateNotice] = useState<string | null>(null);
 
   const openInvoiceDetails = (inv: InvoiceRecord) => {
     setSelectedInvoice(inv);
@@ -160,6 +166,18 @@ export function InvoicesManager({ initialInvoices }: InvoicesManagerProps) {
       </div>
 
       {/* Top Filter and Actions */}
+      {dateUpdateNotice && (
+        <div className="rounded-xl border border-success/30 bg-success/10 px-4 py-2.5 text-xs font-semibold text-success flex items-center justify-between">
+          <span>{dateUpdateNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDateUpdateNotice(null)}
+            className="text-success/80 hover:text-success cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between bg-card p-4 rounded-2xl border border-border shadow-xs">
         <div className="flex flex-col sm:flex-row flex-1 items-stretch sm:items-center gap-3 max-w-2xl">
           <div className="relative flex-1">
@@ -307,6 +325,17 @@ export function InvoicesManager({ initialInvoices }: InvoicesManagerProps) {
                         >
                           <Eye className="size-3.5" />
                         </button>
+                        {inv.status !== "CANCELLED" && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingDatesInvoice(inv)}
+                            className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-secondary transition-colors cursor-pointer"
+                            title="Edit dates"
+                            aria-label="Edit dates"
+                          >
+                            <CalendarClock className="size-3.5" />
+                          </button>
+                        )}
                         <a
                           href={`/api/invoices/${inv.id}/pdf?disposition=inline`}
                           target="_blank"
@@ -427,6 +456,17 @@ export function InvoicesManager({ initialInvoices }: InvoicesManagerProps) {
                   >
                     <FileText className="size-4" />
                   </a>
+                  {inv.status !== "CANCELLED" && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingDatesInvoice(inv)}
+                      className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-secondary transition-colors cursor-pointer"
+                      title="Edit dates"
+                      aria-label="Edit dates"
+                    >
+                      <CalendarClock className="size-4" />
+                    </button>
+                  )}
                   {inv.balanceDue > 0 && inv.status !== "CANCELLED" && (
                     <Link
                       href={`/dashboard/payments?client=${inv.clientId}&invoice=${inv.id}`}
@@ -489,6 +529,19 @@ export function InvoicesManager({ initialInvoices }: InvoicesManagerProps) {
                 value={`${selectedInvoice.vatRate}%`}
               />
             </div>
+
+            {selectedInvoice.status !== "CANCELLED" && (
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setEditingDatesInvoice(selectedInvoice)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card text-xs font-bold text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                >
+                  <CalendarClock className="size-3.5 text-primary" />
+                  Edit Dates
+                </button>
+              </div>
+            )}
 
             {/* Normalized Invoice Number Configuration Box */}
             <div className="rounded-xl border border-border bg-secondary/30 p-3.5 space-y-2">
@@ -660,6 +713,63 @@ export function InvoicesManager({ initialInvoices }: InvoicesManagerProps) {
           </div>
         )}
       </DetailSheet>
+
+      {/* Edit Invoice Dates Modal */}
+      <EditDocumentDatesModal
+        open={editingDatesInvoice !== null}
+        onClose={() => setEditingDatesInvoice(null)}
+        title="Edit Invoice Dates"
+        documentReference={editingDatesInvoice?.invoiceNumber ?? ""}
+        requiresConfirmation={
+          editingDatesInvoice?.status === "ISSUED" ||
+          editingDatesInvoice?.status === "PARTIALLY_PAID" ||
+          editingDatesInvoice?.status === "PAID" ||
+          editingDatesInvoice?.status === "OVERDUE"
+        }
+        confirmationMessage="This invoice has already been issued or settled. Confirm date-only correction without altering invoice number, totals, or payment allocations."
+        fields={[
+          {
+            key: "issueDate",
+            label: "Issue Date",
+            currentValue: editingDatesInvoice?.issueDate,
+            required: true,
+          },
+          {
+            key: "dueDate",
+            label: "Due Date",
+            currentValue: editingDatesInvoice?.dueDate,
+            required: true,
+          },
+        ]}
+        onSubmit={async (values, reason) => {
+          if (!editingDatesInvoice) {
+            return { success: false, error: "No invoice selected." };
+          }
+          const res = await updateInvoiceDatesAction({
+            invoiceId: editingDatesInvoice.id,
+            issueDate: values.issueDate,
+            dueDate: values.dueDate,
+            reason,
+            expectedUpdatedAt: editingDatesInvoice.updatedAt,
+          });
+          if (!res.success || !res.invoice) {
+            return {
+              success: false,
+              error: res.error || "Failed to update invoice dates.",
+            };
+          }
+          setInvoices((prev) =>
+            prev.map((inv) => (inv.id === res.invoice!.id ? res.invoice! : inv)),
+          );
+          if (selectedInvoice?.id === res.invoice.id) {
+            setSelectedInvoice(res.invoice);
+          }
+          setDateUpdateNotice(
+            `Updated dates for invoice ${res.invoice.invoiceNumber}.`,
+          );
+          return { success: true };
+        }}
+      />
 
       {/* Cancellation Modal */}
       <ResponsiveModal

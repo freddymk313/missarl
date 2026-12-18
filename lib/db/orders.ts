@@ -5,6 +5,12 @@
 import { sql } from "@/lib/db";
 import { getQuotationById } from "@/lib/db/quotations";
 import { logAudit } from "@/lib/db/audit";
+import {
+  getTodayLocalDate,
+  toIsoDateSlice,
+  validateIsoCalendarDate,
+  validateOptionalIsoCalendarDate,
+} from "@/lib/date-utils";
 
 export interface OrderLineItem {
   id: string;
@@ -199,6 +205,7 @@ export interface SelectedPoItemInput {
 export async function createOrderFromQuotation(data: {
   quotationId: string;
   clientPoNumber: string;
+  poDate?: string;
   expectedDeliveryDate?: string;
   notes?: string;
   selectedItems?: SelectedPoItemInput[];
@@ -263,6 +270,23 @@ export async function createOrderFromQuotation(data: {
     orderNumber = `${String(nextSeq).padStart(3, "0")}/${yearCode}/BC`;
   }
 
+  let poDateStr = getTodayLocalDate();
+  if (data.poDate !== undefined && data.poDate !== null && data.poDate !== "") {
+    const poCheck = validateIsoCalendarDate(data.poDate, "PO Date");
+    if (!poCheck.ok) throw new Error(poCheck.error);
+    poDateStr = poCheck.value;
+  }
+
+  const expectedCheck = validateOptionalIsoCalendarDate(
+    data.expectedDeliveryDate,
+    "Expected Delivery Date",
+  );
+  if (!expectedCheck.ok) throw new Error(expectedCheck.error);
+  const expectedDeliveryDateStr = expectedCheck.value;
+  if (expectedDeliveryDateStr && expectedDeliveryDateStr < poDateStr) {
+    throw new Error("Expected Delivery Date cannot precede PO Date.");
+  }
+
   // 4. Insert order header (with fallback if migration 008 columns not yet applied)
   let orderRows;
   try {
@@ -278,8 +302,8 @@ export async function createOrderFromQuotation(data: {
         ${quote.clientId},
         ${quote.id},
         ${data.clientPoNumber.trim()},
-        CURRENT_DATE,
-        ${data.expectedDeliveryDate || null},
+        ${poDateStr}::date,
+        ${expectedDeliveryDateStr},
         'CONFIRMED',
         ${quote.currency},
         ${subtotal},
@@ -309,8 +333,8 @@ export async function createOrderFromQuotation(data: {
         ${quote.clientId},
         ${quote.id},
         ${data.clientPoNumber.trim()},
-        CURRENT_DATE,
-        ${data.expectedDeliveryDate || null},
+        ${poDateStr}::date,
+        ${expectedDeliveryDateStr},
         'CONFIRMED',
         ${quote.currency},
         ${subtotal},
@@ -431,6 +455,74 @@ export async function updateOrderStatus(
   });
 
   return getOrderById(id);
+}
+
+export async function updateOrderDates(data: {
+  orderId: string;
+  poDate: string;
+  expectedDeliveryDate?: string | null;
+  expectedUpdatedAt?: string;
+  userId: string;
+}): Promise<{
+  order: OrderRecord;
+  previousPoDate: string;
+  previousExpectedDeliveryDate: string | null;
+}> {
+  const poCheck = validateIsoCalendarDate(data.poDate, "PO Date");
+  if (!poCheck.ok) throw new Error(poCheck.error);
+  const expectedCheck = validateOptionalIsoCalendarDate(
+    data.expectedDeliveryDate,
+    "Expected Delivery Date",
+  );
+  if (!expectedCheck.ok) throw new Error(expectedCheck.error);
+  if (expectedCheck.value && expectedCheck.value < poCheck.value) {
+    throw new Error("Expected Delivery Date cannot precede PO Date.");
+  }
+
+  const current = await getOrderById(data.orderId);
+  if (!current) throw new Error("Purchase order not found.");
+
+  if (current.status === "CANCELLED") {
+    throw new Error("Cancelled purchase orders cannot have their dates modified.");
+  }
+
+  if (data.expectedUpdatedAt && current.updatedAt) {
+    const expectedTime = new Date(data.expectedUpdatedAt).getTime();
+    const currentTime = new Date(current.updatedAt).getTime();
+    if (
+      !isNaN(expectedTime) &&
+      !isNaN(currentTime) &&
+      Math.abs(currentTime - expectedTime) > 1000
+    ) {
+      throw new Error(
+        "This purchase order was modified by another user. Please reload the page.",
+      );
+    }
+  }
+
+  const previousPoDate = toIsoDateSlice(current.poDate);
+  const previousExpectedDeliveryDate = current.expectedDeliveryDate
+    ? toIsoDateSlice(current.expectedDeliveryDate)
+    : null;
+
+  await sql`
+    UPDATE orders
+    SET
+      po_date                = ${poCheck.value}::date,
+      expected_delivery_date = ${expectedCheck.value},
+      updated_by             = ${data.userId},
+      updated_at             = NOW()
+    WHERE id = ${data.orderId}
+  `;
+
+  const updated = await getOrderById(data.orderId);
+  if (!updated) throw new Error("Purchase order not found after update.");
+
+  return {
+    order: updated,
+    previousPoDate,
+    previousExpectedDeliveryDate,
+  };
 }
 
 export async function getOrderDeliveryNotes(orderId: string) {

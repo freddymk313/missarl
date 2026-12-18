@@ -21,15 +21,18 @@ import {
   ChevronRight,
   Loader2,
   CopyPlus,
+  CalendarClock,
 } from "lucide-react";
 import type { QuotationRecord, QuotationGlobalStats } from "@/lib/db/quotations";
 import { isQuotationEditable } from "@/lib/quotation-utils";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import {
   updateQuotationStatusAction,
+  updateQuotationDatesAction,
   searchQuotationsPaginatedAction,
   createQuotationRevisionAction,
 } from "@/actions/quotations";
+import { EditDocumentDatesModal } from "@/components/dashboard/ui/edit-document-dates-modal";
 import { RefChip } from "@/components/dashboard/ui/ref-chip";
 import { MoneyText } from "@/components/dashboard/ui/money-text";
 import { DetailSheet } from "@/components/dashboard/ui/detail-sheet";
@@ -85,6 +88,9 @@ export function QuotationsList({
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [cancellationReason, setCancellationReason] = useState("");
   const [selectedQuote, setSelectedQuote] = useState<QuotationRecord | null>(null);
+  const [editingDatesQuote, setEditingDatesQuote] =
+    useState<QuotationRecord | null>(null);
+  const [dateUpdateNotice, setDateUpdateNotice] = useState<string | null>(null);
 
   // ── Core fetch helper ──────────────────────────────────────────────────────
   const fetchPage = (overrides?: {
@@ -219,6 +225,19 @@ export function QuotationsList({
           />
         </div>
       </div>
+
+      {dateUpdateNotice && (
+        <div className="rounded-xl border border-success/30 bg-success/10 px-4 py-2.5 text-xs font-semibold text-success flex items-center justify-between">
+          <span>{dateUpdateNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDateUpdateNotice(null)}
+            className="text-success/80 hover:text-success cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Filters & Actions Bar */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between bg-card p-4 rounded-2xl border border-border shadow-xs">
@@ -393,6 +412,17 @@ export function QuotationsList({
                           >
                             <Pencil className="size-3.5" />
                           </Link>
+                        )}
+                        {quote.status !== "CANCELLED" && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingDatesQuote(quote)}
+                            className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-secondary transition-colors cursor-pointer"
+                            title="Edit dates"
+                            aria-label="Edit dates"
+                          >
+                            <CalendarClock className="size-3.5" />
+                          </button>
                         )}
                         {/* PDF Actions (compact) */}
                         <QuotationPdfActions
@@ -768,10 +798,22 @@ export function QuotationsList({
             )}
 
             {/* PDF Actions */}
-            <div className="rounded-xl border border-border bg-secondary/20 p-4">
-              <p className="text-xs font-black text-primary mb-3 flex items-center gap-1.5">
-                <FileText className="size-3.5" /> PDF Document
-              </p>
+            <div className="rounded-xl border border-border bg-secondary/20 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-black text-primary flex items-center gap-1.5">
+                  <FileText className="size-3.5" /> PDF Document
+                </p>
+                {selectedQuote.status !== "CANCELLED" && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingDatesQuote(selectedQuote)}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-border bg-card text-[11px] font-bold text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                  >
+                    <CalendarClock className="size-3.5 text-primary" />
+                    Edit Dates
+                  </button>
+                )}
+              </div>
               <QuotationPdfActions
                 quotationId={selectedQuote.id}
                 quotationRef={selectedQuote.internalReference}
@@ -839,6 +881,58 @@ export function QuotationsList({
           </div>
         )}
       </DetailSheet>
+
+      {/* Edit Dates Modal */}
+      <EditDocumentDatesModal
+        open={editingDatesQuote !== null}
+        onClose={() => setEditingDatesQuote(null)}
+        title="Edit Quotation Dates"
+        documentReference={editingDatesQuote?.internalReference ?? ""}
+        requiresConfirmation={editingDatesQuote?.status === "VALIDATED"}
+        confirmationMessage="This quotation is already validated. Confirm date-only correction without altering commercial lines, totals, or linked orders."
+        fields={[
+          {
+            key: "documentDate",
+            label: "Document Date",
+            currentValue: editingDatesQuote?.documentDate,
+            required: true,
+          },
+          {
+            key: "validityDate",
+            label: "Valid Until",
+            currentValue: editingDatesQuote?.validityDate,
+            required: true,
+          },
+        ]}
+        onSubmit={async (values, reason) => {
+          if (!editingDatesQuote) {
+            return { success: false, error: "No quotation selected." };
+          }
+          const res = await updateQuotationDatesAction({
+            quotationId: editingDatesQuote.id,
+            documentDate: values.documentDate,
+            validityDate: values.validityDate,
+            reason,
+            expectedUpdatedAt: editingDatesQuote.updatedAt,
+          });
+          if (!res.success || !res.quotation) {
+            return {
+              success: false,
+              error: res.error || "Failed to update quotation dates.",
+            };
+          }
+          setQuotations((prev) =>
+            prev.map((q) => (q.id === res.quotation!.id ? res.quotation! : q)),
+          );
+          if (selectedQuote?.id === res.quotation.id) {
+            setSelectedQuote(res.quotation);
+          }
+          setDateUpdateNotice(
+            `Updated dates for ${res.quotation.internalReference}.`,
+          );
+          return { success: true };
+        }}
+      />
 
       {/* Cancellation Modal */}
       <ResponsiveModal

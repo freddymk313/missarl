@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
-import { recordPayment } from "@/lib/db/payments";
+import { recordPayment, updatePaymentDate } from "@/lib/db/payments";
+import { logAudit } from "@/lib/db/audit";
+import { validateIsoCalendarDate } from "@/lib/date-utils";
 
 export async function recordPaymentAction(payload: {
   clientId: string;
@@ -41,6 +43,9 @@ export async function recordPaymentAction(payload: {
       userId: session.id,
     });
 
+    revalidatePath("/dashboard/payments");
+    revalidatePath("/dashboard/invoices");
+    revalidatePath("/dashboard/statements");
     revalidatePath("/dashboard/paiements");
     revalidatePath("/dashboard/factures");
     revalidatePath("/dashboard/releves");
@@ -48,6 +53,53 @@ export async function recordPaymentAction(payload: {
     return { success: true, payment };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur lors de l'enregistrement du paiement.";
+    return { success: false, error: message };
+  }
+}
+
+export async function updatePaymentDateAction(payload: {
+  paymentId: string;
+  paymentDate: string;
+  reason?: string;
+  expectedUpdatedAt?: string;
+}) {
+  const session = await requireSession(["SUPER_ADMIN", "ADMIN"]);
+
+  if (!payload.paymentId) {
+    return { success: false, error: "Payment ID is missing." };
+  }
+
+  const payCheck = validateIsoCalendarDate(payload.paymentDate, "Payment Date");
+  if (!payCheck.ok) return { success: false, error: payCheck.error };
+
+  try {
+    const result = await updatePaymentDate({
+      paymentId: payload.paymentId,
+      paymentDate: payCheck.value,
+      expectedUpdatedAt: payload.expectedUpdatedAt,
+    });
+
+    await logAudit({
+      userId: session.id,
+      action: "PAYMENT_DATE_UPDATED",
+      entityType: "PAYMENT",
+      entityId: payload.paymentId,
+      details: {
+        paymentNumber: result.payment.paymentNumber,
+        previousPaymentDate: result.previousPaymentDate,
+        newPaymentDate: payCheck.value,
+        reason: payload.reason?.trim() || null,
+      },
+    });
+
+    revalidatePath("/dashboard/payments");
+    revalidatePath("/dashboard/invoices");
+    revalidatePath("/dashboard/statements");
+    revalidatePath(`/dashboard/clients/${result.payment.clientId}`);
+    return { success: true, payment: result.payment };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "Failed to update payment date.";
     return { success: false, error: message };
   }
 }

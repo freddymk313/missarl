@@ -20,6 +20,7 @@ import {
   Clock,
   Layers,
   Info,
+  CalendarClock,
 } from "lucide-react";
 import { OrderRecord, OrderLineItem } from "@/lib/db/orders";
 import { QuotationRecord, QuotationLineItem } from "@/lib/db/quotations";
@@ -29,13 +30,17 @@ import {
   createOrderAction,
   getOrderAllocationsAction,
   getOrderDetailAction,
+  updateOrderDatesAction,
 } from "@/actions/orders";
 import { getQuotationItemsAction } from "@/actions/quotations";
 import {
   createDeliveryBatchAction,
   updateDeliveryNoteStatusAction,
+  updateDeliveryNoteDateAction,
   getDeliveryNotesForOrderAction,
 } from "@/actions/delivery-notes";
+import { EditDocumentDatesModal } from "@/components/dashboard/ui/edit-document-dates-modal";
+import { addDaysToIsoDate, getTodayLocalDate } from "@/lib/date-utils";
 import { RefChip } from "@/components/dashboard/ui/ref-chip";
 import { MoneyText } from "@/components/dashboard/ui/money-text";
 import { DetailSheet } from "@/components/dashboard/ui/detail-sheet";
@@ -76,6 +81,7 @@ export function OrdersManager({
     if (!trimmed) return "";
     return /^PO\b/i.test(trimmed) ? trimmed : `PO ${trimmed}`;
   }, [poNumber]);
+  const [poDate, setPoDate] = useState(getTodayLocalDate);
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState("");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -99,7 +105,13 @@ export function OrdersManager({
 
   // ── Delivery Batch Creation Modal State ────────────────────────────────────
   const [isDeliveryModalOpen, setIsDeliveryModalOpen] = useState(false);
-  const [deliveryDate, setDeliveryDate] = useState(new Date().toISOString().split("T")[0]);
+  const [deliveryDate, setDeliveryDate] = useState(getTodayLocalDate);
+  const [invoiceIssueDate, setInvoiceIssueDate] = useState(getTodayLocalDate);
+  const [invoiceIssueDateTouched, setInvoiceIssueDateTouched] = useState(false);
+  const [invoiceDueDate, setInvoiceDueDate] = useState(() =>
+    addDaysToIsoDate(getTodayLocalDate(), 30),
+  );
+  const [invoiceDueDateTouched, setInvoiceDueDateTouched] = useState(false);
   const [carrierName, setCarrierName] = useState("");
   const [driverName, setDriverName] = useState("");
   const [vehiclePlate, setVehiclePlate] = useState("");
@@ -111,6 +123,11 @@ export function OrdersManager({
   const [batchSelectedIds, setBatchSelectedIds] = useState<Record<string, boolean>>({});
   const [isSubmittingBatch, setIsSubmittingBatch] = useState(false);
   const [batchError, setBatchError] = useState("");
+
+  // ── Edit Dates Modals & Notice ─────────────────────────────────────────────
+  const [editingDatesOrder, setEditingDatesOrder] = useState<OrderRecord | null>(null);
+  const [editingDatesBl, setEditingDatesBl] = useState<DeliveryNoteRecord | null>(null);
+  const [dateUpdateNotice, setDateUpdateNotice] = useState<string | null>(null);
 
   // ── Status Transition / Cancellation Modal State ──────────────────────────
   const [cancellingBlId, setCancellingBlId] = useState<string | null>(null);
@@ -263,6 +280,8 @@ export function OrdersManager({
       const res = await createDeliveryBatchAction({
         orderId: detailedOrder.id,
         deliveryDate,
+        invoiceIssueDate,
+        invoiceDueDate,
         carrierName: carrierName || undefined,
         driverName: driverName || undefined,
         vehiclePlate: vehiclePlate || undefined,
@@ -359,6 +378,7 @@ export function OrdersManager({
       const res = await createOrderAction({
         quotationId: selectedQuoteId,
         clientPoNumber: fullClientPoNumber,
+        poDate,
         expectedDeliveryDate: expectedDeliveryDate || undefined,
         notes,
       });
@@ -424,6 +444,19 @@ export function OrdersManager({
           tone="primary"
         /></div>
       </div>
+
+      {dateUpdateNotice && (
+        <div className="rounded-xl border border-success/30 bg-success/10 px-4 py-2.5 text-xs font-semibold text-success flex items-center justify-between">
+          <span>{dateUpdateNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDateUpdateNotice(null)}
+            className="text-success/80 hover:text-success cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Ongoing Delivery Cards */}
       {/* {activeOrders.length > 0 && (
@@ -573,6 +606,17 @@ export function OrdersManager({
                         >
                           <Eye className="size-3.5" /> Open
                         </button>
+                        {order.status !== "CANCELLED" && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingDatesOrder(order)}
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-secondary transition-colors cursor-pointer"
+                            title="Edit dates"
+                            aria-label="Edit dates"
+                          >
+                            <CalendarClock className="size-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -654,6 +698,19 @@ export function OrdersManager({
               <KeyValueTile label="PO Date" value={selectedOrder.poDate} />
               <KeyValueTile label="Agreed Delivery" value={selectedOrder.expectedDeliveryDate || "Agreed"} />
             </div>
+
+            {selectedOrder.status !== "CANCELLED" && (
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setEditingDatesOrder(selectedOrder)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card text-xs font-bold text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                >
+                  <CalendarClock className="size-3.5 text-primary" />
+                  Edit Dates
+                </button>
+              </div>
+            )}
 
             {selectedOrder.notes && (
               <div className="rounded-xl border border-border bg-secondary/30 p-3 text-xs">
@@ -872,6 +929,16 @@ export function OrdersManager({
                           >
                             <Download className="size-3.5" />
                           </a>
+                          {bl.status !== "CANCELLED" && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingDatesBl(bl)}
+                              className="inline-flex items-center gap-1 h-7 px-2 rounded-lg border border-border bg-card hover:bg-secondary text-[11px] font-bold text-foreground transition-colors cursor-pointer"
+                              title="Edit delivery date"
+                            >
+                              <CalendarClock className="size-3 text-primary" /> Edit Dates
+                            </button>
+                          )}
 
                           {/* Invoice PDF */}
                           {bl.invoiceId && (
@@ -1028,13 +1095,27 @@ export function OrdersManager({
 
                 <div>
                   <label className="block text-xs font-bold text-foreground">
+                    PO Document Date *
+                  </label>
+                  <input
+                    required
+                    type="date"
+                    value={poDate}
+                    onChange={(e) => setPoDate(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-foreground">
                     Agreed Delivery Date
                   </label>
                   <input
                     type="date"
+                    min={poDate || undefined}
                     value={expectedDeliveryDate}
                     onChange={(e) => setExpectedDeliveryDate(e.target.value)}
-                    className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                    className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
                   />
                 </div>
               </div>
@@ -1206,8 +1287,17 @@ export function OrdersManager({
                       required
                       type="date"
                       value={deliveryDate}
-                      onChange={(e) => setDeliveryDate(e.target.value)}
-                      className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                      onChange={(e) => {
+                        const nextDel = e.target.value;
+                        setDeliveryDate(nextDel);
+                        if (!invoiceIssueDateTouched && nextDel) {
+                          setInvoiceIssueDate(nextDel);
+                          if (!invoiceDueDateTouched) {
+                            setInvoiceDueDate(addDaysToIsoDate(nextDel, dueDays));
+                          }
+                        }
+                      }}
+                      className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
                     />
                   </div>
                   <div>
@@ -1216,7 +1306,14 @@ export function OrdersManager({
                     </label>
                     <select
                       value={dueDays}
-                      onChange={(e) => setDueDays(Number(e.target.value))}
+                      onChange={(e) => {
+                        const days = Number(e.target.value);
+                        setDueDays(days);
+                        setInvoiceDueDateTouched(false);
+                        if (invoiceIssueDate) {
+                          setInvoiceDueDate(addDaysToIsoDate(invoiceIssueDate, days));
+                        }
+                      }}
                       className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
                     >
                       <option value={15}>15 days</option>
@@ -1224,6 +1321,41 @@ export function OrdersManager({
                       <option value={45}>45 days</option>
                       <option value={60}>60 days</option>
                     </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-foreground">
+                      Invoice Issue Date *
+                    </label>
+                    <input
+                      required
+                      type="date"
+                      value={invoiceIssueDate}
+                      onChange={(e) => {
+                        const nextIssue = e.target.value;
+                        setInvoiceIssueDate(nextIssue);
+                        setInvoiceIssueDateTouched(true);
+                        if (!invoiceDueDateTouched && nextIssue) {
+                          setInvoiceDueDate(addDaysToIsoDate(nextIssue, dueDays));
+                        }
+                      }}
+                      className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-foreground">
+                      Invoice Due Date *
+                    </label>
+                    <input
+                      required
+                      type="date"
+                      min={invoiceIssueDate || undefined}
+                      value={invoiceDueDate}
+                      onChange={(e) => {
+                        setInvoiceDueDate(e.target.value);
+                        setInvoiceDueDateTouched(true);
+                      }}
+                      className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                    />
                   </div>
                 </div>
 
@@ -1440,6 +1572,106 @@ export function OrdersManager({
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Edit Purchase Order Dates Modal */}
+      <EditDocumentDatesModal
+        open={editingDatesOrder !== null}
+        onClose={() => setEditingDatesOrder(null)}
+        title="Edit Purchase Order Dates"
+        documentReference={editingDatesOrder?.orderNumber ?? ""}
+        requiresConfirmation={
+          editingDatesOrder?.status === "PARTIALLY_DELIVERED" ||
+          editingDatesOrder?.status === "COMPLETED"
+        }
+        confirmationMessage="This purchase order already has delivery progress. Confirm date-only correction without altering items, totals, or delivery allocations."
+        fields={[
+          {
+            key: "poDate",
+            label: "PO Date",
+            currentValue: editingDatesOrder?.poDate,
+            required: true,
+          },
+          {
+            key: "expectedDeliveryDate",
+            label: "Expected Delivery Date",
+            currentValue: editingDatesOrder?.expectedDeliveryDate,
+            required: false,
+          },
+        ]}
+        onSubmit={async (values, reason) => {
+          if (!editingDatesOrder) {
+            return { success: false, error: "No order selected." };
+          }
+          const res = await updateOrderDatesAction({
+            orderId: editingDatesOrder.id,
+            poDate: values.poDate,
+            expectedDeliveryDate: values.expectedDeliveryDate || null,
+            reason,
+            expectedUpdatedAt: editingDatesOrder.updatedAt,
+          });
+          if (!res.success || !res.order) {
+            return {
+              success: false,
+              error: res.error || "Failed to update order dates.",
+            };
+          }
+          setOrders((prev) =>
+            prev.map((o) => (o.id === res.order!.id ? res.order! : o)),
+          );
+          if (selectedOrder?.id === res.order.id) {
+            setSelectedOrder(res.order);
+          }
+          if (detailedOrder?.id === res.order.id) {
+            setDetailedOrder(res.order);
+          }
+          setDateUpdateNotice(`Updated dates for PO ${res.order.orderNumber}.`);
+          return { success: true };
+        }}
+      />
+
+      {/* Edit Delivery Note Date Modal */}
+      <EditDocumentDatesModal
+        open={editingDatesBl !== null}
+        onClose={() => setEditingDatesBl(null)}
+        title="Edit Delivery Note Date"
+        documentReference={editingDatesBl?.blNumber ?? ""}
+        requiresConfirmation={editingDatesBl?.status === "DELIVERED"}
+        confirmationMessage="This delivery note is marked as delivered. Confirm date-only correction without altering quantities, allocations, or linked invoice dates."
+        fields={[
+          {
+            key: "deliveryDate",
+            label: "Delivery Date",
+            currentValue: editingDatesBl?.deliveryDate,
+            required: true,
+          },
+        ]}
+        onSubmit={async (values, reason) => {
+          if (!editingDatesBl) {
+            return { success: false, error: "No delivery note selected." };
+          }
+          const res = await updateDeliveryNoteDateAction({
+            deliveryNoteId: editingDatesBl.id,
+            deliveryDate: values.deliveryDate,
+            reason,
+            expectedUpdatedAt: editingDatesBl.updatedAt,
+          });
+          if (!res.success || !res.deliveryNote) {
+            return {
+              success: false,
+              error: res.error || "Failed to update delivery note date.",
+            };
+          }
+          setDeliveryNotes((prev) =>
+            prev.map((bl) =>
+              bl.id === res.deliveryNote!.id ? res.deliveryNote! : bl,
+            ),
+          );
+          setDateUpdateNotice(
+            `Updated delivery date for ${res.deliveryNote.blNumber}.`,
+          );
+          return { success: true };
+        }}
+      />
     </div>
   );
 }

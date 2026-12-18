@@ -1,12 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Search, CreditCard, TrendingUp, Clock } from "lucide-react";
+import {
+  Plus,
+  Search,
+  CreditCard,
+  TrendingUp,
+  Clock,
+  CalendarClock,
+} from "lucide-react";
 import { PaymentRecord } from "@/lib/db/payments";
 import { ClientRecord } from "@/lib/db/clients";
 import { InvoiceRecord } from "@/lib/db/invoices";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { recordPaymentAction } from "@/actions/payments";
+import {
+  recordPaymentAction,
+  updatePaymentDateAction,
+} from "@/actions/payments";
+import { EditDocumentDatesModal } from "@/components/dashboard/ui/edit-document-dates-modal";
+import { getTodayLocalDate } from "@/lib/date-utils";
 import { RefChip } from "@/components/dashboard/ui/ref-chip";
 import { ResponsiveModal } from "@/components/dashboard/ui/responsive-modal";
 import { MoneyText } from "@/components/dashboard/ui/money-text";
@@ -36,7 +48,10 @@ export function PaymentsManager({
   const [amount, setAmount] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState("BANK_TRANSFER");
   const [referenceNumber, setReferenceNumber] = useState("");
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split("T")[0]);
+  const [paymentDate, setPaymentDate] = useState(getTodayLocalDate);
+  const [editingDatesPayment, setEditingDatesPayment] =
+    useState<PaymentRecord | null>(null);
+  const [dateUpdateNotice, setDateUpdateNotice] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [selectedAllocations, setSelectedAllocations] = useState<Record<string, number>>(
     preselectedInvoiceId ? { [preselectedInvoiceId]: 0 } : {}
@@ -180,6 +195,18 @@ export function PaymentsManager({
       </div>
 
       {/* Payments Data Table - Desktop */}
+      {dateUpdateNotice && (
+        <div className="rounded-xl border border-success/30 bg-success/10 px-4 py-2.5 text-xs font-semibold text-success flex items-center justify-between">
+          <span>{dateUpdateNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDateUpdateNotice(null)}
+            className="text-success/80 hover:text-success cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <div className="hidden md:block overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -193,12 +220,13 @@ export function PaymentsManager({
                 <th className="py-3.5 px-4 text-right">Montant Encaissé</th>
                 <th className="py-3.5 px-4 text-right">Non Alloué</th>
                 <th className="py-3.5 px-4 text-center">Statut</th>
+                <th className="py-3.5 px-4 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center text-muted-foreground">
+                  <td colSpan={9} className="py-16 text-center text-muted-foreground">
                     <CreditCard className="mx-auto size-8 text-muted-foreground/40 mb-2" />
                     <p className="font-bold text-foreground">Aucun paiement enregistré</p>
                     <p className="text-xs text-muted-foreground mt-1">
@@ -224,6 +252,19 @@ export function PaymentsManager({
                     </td>
                     <td className="py-3 px-4 text-center">
                       <StatusBadge status={pay.status} />
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      {pay.status !== "CANCELLED" && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingDatesPayment(pay)}
+                          className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-secondary transition-colors cursor-pointer"
+                          title="Edit date"
+                          aria-label="Edit date"
+                        >
+                          <CalendarClock className="size-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -268,11 +309,23 @@ export function PaymentsManager({
 
               <div className="flex items-center justify-between pt-2.5 border-t border-border/60">
                 <MoneyText amount={pay.amount} className="text-sm font-black text-success font-mono" />
-                {pay.unallocatedAmount > 0 && (
-                  <span className="text-[10px] text-muted-foreground font-mono">
-                    Non alloué: {formatUSD(pay.unallocatedAmount)}
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {pay.unallocatedAmount > 0 && (
+                    <span className="text-[10px] text-muted-foreground font-mono">
+                      Non alloué: {formatUSD(pay.unallocatedAmount)}
+                    </span>
+                  )}
+                  {pay.status !== "CANCELLED" && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingDatesPayment(pay)}
+                      className="inline-flex items-center gap-1 h-7 px-2 rounded-lg border border-border bg-card text-[11px] font-bold text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                      title="Edit date"
+                    >
+                      <CalendarClock className="size-3 text-primary" /> Edit Date
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))
@@ -458,6 +511,48 @@ export function PaymentsManager({
           </div>
         </form>
       </ResponsiveModal>
+
+      {/* Edit Payment Date Modal */}
+      <EditDocumentDatesModal
+        open={editingDatesPayment !== null}
+        onClose={() => setEditingDatesPayment(null)}
+        title="Edit Payment Date"
+        documentReference={editingDatesPayment?.paymentNumber ?? ""}
+        requiresConfirmation={editingDatesPayment?.status === "RECONCILED"}
+        confirmationMessage="This payment has already been reconciled with invoices. Confirm date-only correction without re-running allocations or changing balances."
+        fields={[
+          {
+            key: "paymentDate",
+            label: "Payment Date",
+            currentValue: editingDatesPayment?.paymentDate,
+            required: true,
+          },
+        ]}
+        onSubmit={async (values, reason) => {
+          if (!editingDatesPayment) {
+            return { success: false, error: "No payment selected." };
+          }
+          const res = await updatePaymentDateAction({
+            paymentId: editingDatesPayment.id,
+            paymentDate: values.paymentDate,
+            reason,
+            expectedUpdatedAt: editingDatesPayment.updatedAt,
+          });
+          if (!res.success || !res.payment) {
+            return {
+              success: false,
+              error: res.error || "Failed to update payment date.",
+            };
+          }
+          setPayments((prev) =>
+            prev.map((p) => (p.id === res.payment!.id ? res.payment! : p)),
+          );
+          setDateUpdateNotice(
+            `Updated payment date for ${res.payment.paymentNumber}.`,
+          );
+          return { success: true };
+        }}
+      />
     </div>
   );
 }

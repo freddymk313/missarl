@@ -5,6 +5,12 @@
 import { sql } from "@/lib/db";
 import { getOrderById } from "@/lib/db/orders";
 import { logAudit } from "@/lib/db/audit";
+import {
+  addDaysToIsoDate,
+  getTodayLocalDate,
+  toIsoDateSlice,
+  validateIsoCalendarDate,
+} from "@/lib/date-utils";
 
 export interface InvoiceLineItem {
   id: string;
@@ -344,6 +350,8 @@ export async function getInvoiceById(id: string): Promise<InvoiceRecord | null> 
 
 export async function createInvoiceFromOrder(data: {
   orderId: string;
+  issueDate?: string;
+  dueDate?: string;
   dueDays?: number;
   notes?: string;
   userId: string;
@@ -381,9 +389,23 @@ export async function createInvoiceFromOrder(data: {
     invoiceNumber = `${String(nextSeqFAC).padStart(3, "0")}/${yearCode}/FAC`;
   }
 
+  let issueDateStr = getTodayLocalDate();
+  if (data.issueDate !== undefined && data.issueDate !== null && data.issueDate !== "") {
+    const issCheck = validateIsoCalendarDate(data.issueDate, "Issue Date");
+    if (!issCheck.ok) throw new Error(issCheck.error);
+    issueDateStr = issCheck.value;
+  }
+
   const dueDays = data.dueDays ?? 30;
-  const dueDate = new Date();
-  dueDate.setDate(dueDate.getDate() + dueDays);
+  let dueDateStr = addDaysToIsoDate(issueDateStr, dueDays);
+  if (data.dueDate !== undefined && data.dueDate !== null && data.dueDate !== "") {
+    const dueCheck = validateIsoCalendarDate(data.dueDate, "Due Date");
+    if (!dueCheck.ok) throw new Error(dueCheck.error);
+    dueDateStr = dueCheck.value;
+  }
+  if (dueDateStr < issueDateStr) {
+    throw new Error("Due Date cannot precede Issue Date.");
+  }
 
   const globalDiscountPercent = order.globalDiscountPercent ?? 0;
   const globalDiscountAmount = order.globalDiscountAmount ?? 0;
@@ -403,8 +425,8 @@ export async function createInvoiceFromOrder(data: {
         ${order.clientId},
         ${order.id},
         ${order.quotationId},
-        CURRENT_DATE,
-        ${dueDate.toISOString().split("T")[0]},
+        ${issueDateStr}::date,
+        ${dueDateStr}::date,
         'ISSUED',
         ${order.currency},
         ${order.subtotal},
@@ -437,8 +459,8 @@ export async function createInvoiceFromOrder(data: {
         ${order.clientId},
         ${order.id},
         ${order.quotationId},
-        CURRENT_DATE,
-        ${dueDate.toISOString().split("T")[0]},
+        ${issueDateStr}::date,
+        ${dueDateStr}::date,
         'ISSUED',
         ${order.currency},
         ${order.subtotal},
@@ -530,6 +552,69 @@ export async function cancelInvoice(
   });
 
   return getInvoiceById(id);
+}
+
+export async function updateInvoiceDates(data: {
+  invoiceId: string;
+  issueDate: string;
+  dueDate: string;
+  expectedUpdatedAt?: string;
+  userId: string;
+}): Promise<{
+  invoice: InvoiceRecord;
+  previousIssueDate: string;
+  previousDueDate: string;
+}> {
+  const issCheck = validateIsoCalendarDate(data.issueDate, "Issue Date");
+  if (!issCheck.ok) throw new Error(issCheck.error);
+  const dueCheck = validateIsoCalendarDate(data.dueDate, "Due Date");
+  if (!dueCheck.ok) throw new Error(dueCheck.error);
+  if (dueCheck.value < issCheck.value) {
+    throw new Error("Due Date cannot precede Issue Date.");
+  }
+
+  const current = await getInvoiceById(data.invoiceId);
+  if (!current) throw new Error("Invoice not found.");
+
+  if (current.status === "CANCELLED") {
+    throw new Error("Cancelled invoices cannot have their dates modified.");
+  }
+
+  if (data.expectedUpdatedAt && current.updatedAt) {
+    const expectedTime = new Date(data.expectedUpdatedAt).getTime();
+    const currentTime = new Date(current.updatedAt).getTime();
+    if (
+      !isNaN(expectedTime) &&
+      !isNaN(currentTime) &&
+      Math.abs(currentTime - expectedTime) > 1000
+    ) {
+      throw new Error(
+        "This invoice was modified by another user. Please reload the page.",
+      );
+    }
+  }
+
+  const previousIssueDate = toIsoDateSlice(current.issueDate);
+  const previousDueDate = toIsoDateSlice(current.dueDate);
+
+  await sql`
+    UPDATE invoices
+    SET
+      issue_date = ${issCheck.value}::date,
+      due_date   = ${dueCheck.value}::date,
+      updated_by = ${data.userId},
+      updated_at = NOW()
+    WHERE id = ${data.invoiceId}
+  `;
+
+  const updated = await getInvoiceById(data.invoiceId);
+  if (!updated) throw new Error("Invoice not found after update.");
+
+  return {
+    invoice: updated,
+    previousIssueDate,
+    previousDueDate,
+  };
 }
 
 export async function updateInvoiceNormalizedNumber(

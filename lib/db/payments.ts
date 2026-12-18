@@ -5,6 +5,11 @@
 import { sql } from "@/lib/db";
 import { getInvoiceById } from "@/lib/db/invoices";
 import { logAudit } from "@/lib/db/audit";
+import {
+  getTodayLocalDate,
+  toIsoDateSlice,
+  validateIsoCalendarDate,
+} from "@/lib/date-utils";
 
 export interface PaymentAllocationRecord {
   id: string;
@@ -179,6 +184,13 @@ export async function recordPayment(data: {
 
   const unallocatedAmount = Math.max(0, Math.round((data.amount - totalAllocated) * 100) / 100);
 
+  let paymentDateStr = getTodayLocalDate();
+  if (data.paymentDate !== undefined && data.paymentDate !== null && data.paymentDate !== "") {
+    const payCheck = validateIsoCalendarDate(data.paymentDate, "Payment Date");
+    if (!payCheck.ok) throw new Error(payCheck.error);
+    paymentDateStr = payCheck.value;
+  }
+
   // 3. Insert payment
   const paymentRows = await sql`
     INSERT INTO payments (
@@ -188,7 +200,7 @@ export async function recordPayment(data: {
     VALUES (
       ${paymentNumber},
       ${data.clientId},
-      ${data.paymentDate || "CURRENT_DATE"},
+      ${paymentDateStr}::date,
       ${data.amount},
       ${unallocatedAmount},
       'USD',
@@ -241,4 +253,55 @@ export async function recordPayment(data: {
 
   const created = await getPaymentById(paymentId);
   return created!;
+}
+
+export async function updatePaymentDate(data: {
+  paymentId: string;
+  paymentDate: string;
+  expectedUpdatedAt?: string;
+}): Promise<{
+  payment: PaymentRecord;
+  previousPaymentDate: string;
+}> {
+  const payCheck = validateIsoCalendarDate(data.paymentDate, "Payment Date");
+  if (!payCheck.ok) throw new Error(payCheck.error);
+
+  const current = await getPaymentById(data.paymentId);
+  if (!current) throw new Error("Payment not found.");
+
+  if (current.status === "CANCELLED") {
+    throw new Error("Cancelled payments cannot have their date modified.");
+  }
+
+  if (data.expectedUpdatedAt && current.updatedAt) {
+    const expectedTime = new Date(data.expectedUpdatedAt).getTime();
+    const currentTime = new Date(current.updatedAt).getTime();
+    if (
+      !isNaN(expectedTime) &&
+      !isNaN(currentTime) &&
+      Math.abs(currentTime - expectedTime) > 1000
+    ) {
+      throw new Error(
+        "This payment was modified by another user. Please reload the page.",
+      );
+    }
+  }
+
+  const previousPaymentDate = toIsoDateSlice(current.paymentDate);
+
+  await sql`
+    UPDATE payments
+    SET
+      payment_date = ${payCheck.value}::date,
+      updated_at   = NOW()
+    WHERE id = ${data.paymentId}
+  `;
+
+  const updated = await getPaymentById(data.paymentId);
+  if (!updated) throw new Error("Payment not found after update.");
+
+  return {
+    payment: updated,
+    previousPaymentDate,
+  };
 }

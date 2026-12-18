@@ -6,6 +6,7 @@ import { validateQuotationBlobImageUrl } from "@/lib/blob";
 import {
   createQuotation,
   updateQuotation,
+  updateQuotationDates,
   updateQuotationStatus,
   createQuotationRevision,
   getQuotationById,
@@ -17,6 +18,8 @@ import {
   type QuotationPageSize,
 } from "@/lib/db/quotations";
 import { peekNextQuotationReference } from "@/lib/db/clients";
+import { logAudit } from "@/lib/db/audit";
+import { validateIsoCalendarDate } from "@/lib/date-utils";
 
 const MAX_BRAND_LENGTH = 100;
 
@@ -88,6 +91,8 @@ export async function createQuotationAction(payload: {
   docType: "QUOTATION" | "PROFORMA";
   internalReference?: string;
   clientRfqNumber?: string;
+  documentDate?: string;
+  validityDate?: string;
   validityDays?: number;
   vatRate?: number;
   globalDiscountPercent?: number;
@@ -133,6 +138,8 @@ export async function updateQuotationAction(payload: {
   clientId?: string;
   docType?: "QUOTATION" | "PROFORMA";
   clientRfqNumber?: string;
+  documentDate?: string;
+  validityDate?: string;
   validityDays?: number;
   vatRate?: number;
   globalDiscountPercent?: number;
@@ -186,6 +193,68 @@ export async function updateQuotationAction(payload: {
   } catch (err: unknown) {
     console.error("[updateQuotationAction] Error updating quotation:", err);
     const message = err instanceof Error ? err.message : "Erreur lors de la mise à jour du devis.";
+    return { success: false, error: message };
+  }
+}
+
+export async function updateQuotationDatesAction(payload: {
+  quotationId: string;
+  documentDate: string;
+  validityDate: string;
+  reason?: string;
+  expectedUpdatedAt?: string;
+}) {
+  const session = await requireSession(["SUPER_ADMIN", "ADMIN"]);
+
+  if (!payload.quotationId) {
+    return { success: false, error: "Quotation ID is missing." };
+  }
+
+  const docCheck = validateIsoCalendarDate(payload.documentDate, "Document Date");
+  if (!docCheck.ok) return { success: false, error: docCheck.error };
+
+  const valCheck = validateIsoCalendarDate(payload.validityDate, "Validity Date");
+  if (!valCheck.ok) return { success: false, error: valCheck.error };
+
+  if (valCheck.value < docCheck.value) {
+    return {
+      success: false,
+      error: "Validity Date cannot precede Document Date.",
+    };
+  }
+
+  try {
+    const result = await updateQuotationDates({
+      quotationId: payload.quotationId,
+      documentDate: docCheck.value,
+      validityDate: valCheck.value,
+      expectedUpdatedAt: payload.expectedUpdatedAt,
+      userId: session.id,
+    });
+
+    await logAudit({
+      userId: session.id,
+      action: "QUOTATION_DATES_UPDATED",
+      entityType: "QUOTATION",
+      entityId: payload.quotationId,
+      details: {
+        internalReference: result.quotation.internalReference,
+        previousDocumentDate: result.previousDocumentDate,
+        previousValidityDate: result.previousValidityDate,
+        newDocumentDate: docCheck.value,
+        newValidityDate: valCheck.value,
+        reason: payload.reason?.trim() || null,
+      },
+    });
+
+    revalidatePath("/dashboard/quotes");
+    revalidatePath("/dashboard/quotations");
+    revalidatePath(`/dashboard/quotes/${payload.quotationId}/edit`);
+    revalidatePath(`/dashboard/clients/${result.quotation.clientId}`);
+    return { success: true, quotation: result.quotation };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "Failed to update quotation dates.";
     return { success: false, error: message };
   }
 }

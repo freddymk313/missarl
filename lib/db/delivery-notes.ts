@@ -11,6 +11,12 @@ import {
   computeDocumentFinancials,
   roundToTwoDecimals,
 } from "@/lib/quotation-utils";
+import {
+  addDaysToIsoDate,
+  getTodayLocalDate,
+  toIsoDateSlice,
+  validateIsoCalendarDate,
+} from "@/lib/date-utils";
 
 export interface DeliveryNoteLineItem {
   id: string;
@@ -286,6 +292,8 @@ export async function getOrderAllocations(orderId: string): Promise<
 export async function createDeliveryBatch(data: {
   orderId: string;
   deliveryDate?: string;
+  invoiceIssueDate?: string;
+  invoiceDueDate?: string;
   carrierName?: string;
   driverName?: string;
   vehiclePlate?: string;
@@ -500,11 +508,31 @@ export async function createDeliveryBatch(data: {
     invoiceNumber = `${String(nextSeqFAC).padStart(3, "0")}/${yearCode}/FAC`;
   }
 
-  // 5. Compute Due Date
+  // 5. Compute Delivery Date, Invoice Issue Date & Due Date
+  let deliveryDate = getTodayLocalDate();
+  if (data.deliveryDate !== undefined && data.deliveryDate !== null && data.deliveryDate !== "") {
+    const delCheck = validateIsoCalendarDate(data.deliveryDate, "Delivery Date");
+    if (!delCheck.ok) throw new Error(delCheck.error);
+    deliveryDate = delCheck.value;
+  }
+
+  let invoiceIssueDate = deliveryDate;
+  if (data.invoiceIssueDate !== undefined && data.invoiceIssueDate !== null && data.invoiceIssueDate !== "") {
+    const issCheck = validateIsoCalendarDate(data.invoiceIssueDate, "Invoice Issue Date");
+    if (!issCheck.ok) throw new Error(issCheck.error);
+    invoiceIssueDate = issCheck.value;
+  }
+
   const dueDays = data.dueDays ?? 30;
-  const dueDate = new Date();
-  dueDate.setDate(dueDate.getDate() + dueDays);
-  const deliveryDate = data.deliveryDate || new Date().toISOString().split("T")[0];
+  let invoiceDueDate = addDaysToIsoDate(invoiceIssueDate, dueDays);
+  if (data.invoiceDueDate !== undefined && data.invoiceDueDate !== null && data.invoiceDueDate !== "") {
+    const dueCheck = validateIsoCalendarDate(data.invoiceDueDate, "Invoice Due Date");
+    if (!dueCheck.ok) throw new Error(dueCheck.error);
+    invoiceDueDate = dueCheck.value;
+  }
+  if (invoiceDueDate < invoiceIssueDate) {
+    throw new Error("Invoice Due Date cannot precede Invoice Issue Date.");
+  }
 
   // 6. Create Invoice Header (with fallback if migration 008 columns not yet applied)
   let invoiceRows;
@@ -522,8 +550,8 @@ export async function createDeliveryBatch(data: {
         ${order.clientId},
         ${order.id},
         ${order.quotationId},
-        ${deliveryDate},
-        ${dueDate.toISOString().split("T")[0]},
+        ${invoiceIssueDate}::date,
+        ${invoiceDueDate}::date,
         'ISSUED',
         ${order.currency},
         ${batchSubtotal},
@@ -556,8 +584,8 @@ export async function createDeliveryBatch(data: {
         ${order.clientId},
         ${order.id},
         ${order.quotationId},
-        ${deliveryDate},
-        ${dueDate.toISOString().split("T")[0]},
+        ${invoiceIssueDate}::date,
+        ${invoiceDueDate}::date,
         'ISSUED',
         ${order.currency},
         ${batchSubtotal},
@@ -827,4 +855,55 @@ export async function updateDeliveryNoteStatus(
 
   const updated = await getDeliveryNoteById(id);
   return updated!;
+}
+
+export async function updateDeliveryNoteDate(data: {
+  deliveryNoteId: string;
+  deliveryDate: string;
+  expectedUpdatedAt?: string;
+}): Promise<{
+  deliveryNote: DeliveryNoteRecord;
+  previousDeliveryDate: string;
+}> {
+  const delCheck = validateIsoCalendarDate(data.deliveryDate, "Delivery Date");
+  if (!delCheck.ok) throw new Error(delCheck.error);
+
+  const current = await getDeliveryNoteById(data.deliveryNoteId);
+  if (!current) throw new Error("Delivery note not found.");
+
+  if (current.status === "CANCELLED") {
+    throw new Error("Cancelled delivery notes cannot have their date modified.");
+  }
+
+  if (data.expectedUpdatedAt && current.updatedAt) {
+    const expectedTime = new Date(data.expectedUpdatedAt).getTime();
+    const currentTime = new Date(current.updatedAt).getTime();
+    if (
+      !isNaN(expectedTime) &&
+      !isNaN(currentTime) &&
+      Math.abs(currentTime - expectedTime) > 1000
+    ) {
+      throw new Error(
+        "This delivery note was modified by another user. Please reload the page.",
+      );
+    }
+  }
+
+  const previousDeliveryDate = toIsoDateSlice(current.deliveryDate);
+
+  await sql`
+    UPDATE delivery_notes
+    SET
+      delivery_date = ${delCheck.value}::date,
+      updated_at    = NOW()
+    WHERE id = ${data.deliveryNoteId}
+  `;
+
+  const updated = await getDeliveryNoteById(data.deliveryNoteId);
+  if (!updated) throw new Error("Delivery note not found after update.");
+
+  return {
+    deliveryNote: updated,
+    previousDeliveryDate,
+  };
 }

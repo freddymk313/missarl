@@ -40,6 +40,12 @@ import {
   computeDocumentFinancials,
   isQuotationEditable,
 } from "@/lib/quotation-utils";
+import {
+  addDaysToIsoDate,
+  diffIsoCalendarDays,
+  getTodayLocalDate,
+  toIsoDateSlice,
+} from "@/lib/date-utils";
 import type { QuotationRecord, QuotationLineItem } from "@/lib/db/quotations";
 import type { QuotationDraftLineInput } from "@/lib/rfq-import-types";
 
@@ -493,17 +499,30 @@ export function QuotationWizard({
   const [docType, setDocType] = useState<"QUOTATION" | "PROFORMA">(
     isEdit && initialQuotation ? initialQuotation.docType : "QUOTATION",
   );
-  const [validityDays, setValidityDays] = useState(
+  const [documentDate, setDocumentDate] = useState<string>(() =>
     isEdit && initialQuotation
-      ? (() => {
-          // Compute validityDays from validityDate
-          const now = new Date();
-          const exp = new Date(initialQuotation.validityDate);
-          const diff = Math.round((exp.getTime() - now.getTime()) / 86400000);
-          return Math.max(1, diff);
-        })()
-      : 30,
+      ? toIsoDateSlice(initialQuotation.documentDate) || getTodayLocalDate()
+      : getTodayLocalDate(),
   );
+  const [validityDate, setValidityDate] = useState<string>(() => {
+    if (isEdit && initialQuotation) {
+      const existingVal = toIsoDateSlice(initialQuotation.validityDate);
+      if (existingVal) return existingVal;
+      const doc =
+        toIsoDateSlice(initialQuotation.documentDate) || getTodayLocalDate();
+      return addDaysToIsoDate(doc, 30);
+    }
+    return addDaysToIsoDate(getTodayLocalDate(), 30);
+  });
+  const [validityDays, setValidityDays] = useState<number>(() => {
+    if (isEdit && initialQuotation) {
+      const doc = toIsoDateSlice(initialQuotation.documentDate);
+      const val = toIsoDateSlice(initialQuotation.validityDate);
+      const diff = doc && val ? diffIsoCalendarDays(doc, val) : null;
+      return diff !== null && diff >= 0 ? diff : 30;
+    }
+    return 30;
+  });
   const [vatRate, setVatRate] = useState(
     isEdit && initialQuotation ? (initialQuotation.vatRate ?? 16) : 16,
   );
@@ -929,6 +948,8 @@ export function QuotationWizard({
           clientId,
           docType,
           clientRfqNumber: fullRfq || undefined,
+          documentDate,
+          validityDate,
           validityDays,
           vatRate,
           globalDiscountPercent,
@@ -988,6 +1009,8 @@ export function QuotationWizard({
           docType,
           internalReference: internalRef.trim(),
           clientRfqNumber: fullRfq || undefined,
+          documentDate,
+          validityDate,
           validityDays,
           vatRate,
           globalDiscountPercent,
@@ -1317,22 +1340,76 @@ export function QuotationWizard({
                 </div>
               </div>
 
-              {/* Row 2: Terms & Lead times */}
-              <div className="grid gap-4 sm:grid-cols-4">
-                {/* 1. Validity */}
+              {/* Row 2: Document Dates & Validity */}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-bold text-foreground">
+                    Document Date *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={documentDate}
+                    onChange={(e) => {
+                      const nextDocDate = e.target.value;
+                      setDocumentDate(nextDocDate);
+                      if (nextDocDate) {
+                        setValidityDate(
+                          addDaysToIsoDate(nextDocDate, Math.max(0, validityDays)),
+                        );
+                      }
+                    }}
+                    className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-foreground">
+                    Valid Until *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    min={documentDate || undefined}
+                    value={validityDate}
+                    onChange={(e) => {
+                      const nextValDate = e.target.value;
+                      setValidityDate(nextValDate);
+                      if (documentDate && nextValDate) {
+                        const diff = diffIsoCalendarDays(
+                          documentDate,
+                          nextValDate,
+                        );
+                        if (diff !== null && diff >= 0) {
+                          setValidityDays(diff);
+                        }
+                      }
+                    }}
+                    className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs font-mono text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
+                  />
+                </div>
                 <div>
                   <label className="block text-xs font-bold text-foreground">
                     Validity (days)
                   </label>
                   <USNumberInput
                     value={validityDays}
-                    onValueChange={(v) => setValidityDays(v ?? 30)}
+                    onValueChange={(v) => {
+                      const days = Math.max(0, Math.round(v ?? 30));
+                      setValidityDays(days);
+                      if (documentDate) {
+                        setValidityDate(addDaysToIsoDate(documentDate, days));
+                      }
+                    }}
                     decimalScale={0}
-                    min={1}
+                    min={0}
                     required
                     className="h-9 w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20 mt-1"
                   />
                 </div>
+              </div>
+
+              {/* Row 3: Terms & Lead times */}
+              <div className="grid gap-4 sm:grid-cols-3">
 
                 {/* 2. VAT Rate */}
                 <div>

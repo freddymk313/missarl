@@ -10,6 +10,12 @@ import {
   isQuotationEditable,
   validateGlobalDiscountPercent,
 } from "@/lib/quotation-utils";
+import {
+  addDaysToIsoDate,
+  getTodayLocalDate,
+  toIsoDateSlice,
+  validateIsoCalendarDate,
+} from "@/lib/date-utils";
 
 export { isQuotationEditable };
 
@@ -381,6 +387,8 @@ export async function createQuotation(data: {
   docType: "QUOTATION" | "PROFORMA";
   internalReference?: string;
   clientRfqNumber?: string;
+  documentDate?: string;
+  validityDate?: string;
   validityDays?: number;
   vatRate?: number;
   globalDiscountPercent?: number;
@@ -580,9 +588,25 @@ export async function createQuotation(data: {
     year = nextRef.year;
   }
 
+  let documentDateStr = getTodayLocalDate();
+  if (data.documentDate !== undefined && data.documentDate !== null && data.documentDate !== "") {
+    const docCheck = validateIsoCalendarDate(data.documentDate, "Document Date");
+    if (!docCheck.ok) throw new Error(docCheck.error);
+    documentDateStr = docCheck.value;
+  }
+
   const validityDays = data.validityDays ?? 30;
-  const validityDate = new Date();
-  validityDate.setDate(validityDate.getDate() + validityDays);
+  let validityDateStr: string;
+  if (data.validityDate !== undefined && data.validityDate !== null && data.validityDate !== "") {
+    const valCheck = validateIsoCalendarDate(data.validityDate, "Validity Date");
+    if (!valCheck.ok) throw new Error(valCheck.error);
+    validityDateStr = valCheck.value;
+  } else {
+    validityDateStr = addDaysToIsoDate(documentDateStr, validityDays);
+  }
+  if (validityDateStr < documentDateStr) {
+    throw new Error("Validity Date cannot precede Document Date.");
+  }
 
   // 3. Insert header (with fallback if default_commission_percent / global_discount_* columns are pending migration)
   let quoteRows;
@@ -603,8 +627,8 @@ export async function createQuotation(data: {
         ${reference},
         ${sequenceNumber},
         ${year},
-        CURRENT_DATE,
-        ${validityDate.toISOString().split("T")[0]},
+        ${documentDateStr}::date,
+        ${validityDateStr}::date,
         'DRAFT',
         'USD',
         ${defaultCommission},
@@ -661,8 +685,8 @@ export async function createQuotation(data: {
         ${reference},
         ${sequenceNumber},
         ${year},
-        CURRENT_DATE,
-        ${validityDate.toISOString().split("T")[0]},
+        ${documentDateStr}::date,
+        ${validityDateStr}::date,
         'DRAFT',
         'USD',
         ${subtotal},
@@ -849,6 +873,8 @@ export async function updateQuotation(data: {
   clientId?: string;
   docType?: "QUOTATION" | "PROFORMA";
   clientRfqNumber?: string;
+  documentDate?: string;
+  validityDate?: string;
   validityDays?: number;
   vatRate?: number;
   globalDiscountPercent?: number;
@@ -1038,11 +1064,27 @@ export async function updateQuotation(data: {
   const vatAmount = financials.vatAmount;
   const total = financials.grandTotal;
 
-  // 6. Determine new validity date
-  const validityDays = data.validityDays ?? 30;
-  const validityDate = new Date();
-  validityDate.setDate(validityDate.getDate() + validityDays);
-  const validityDateStr = validityDate.toISOString().split("T")[0];
+  // 6. Determine document & validity dates
+  let documentDateStr = toIsoDateSlice(current.documentDate) || getTodayLocalDate();
+  if (data.documentDate !== undefined && data.documentDate !== "") {
+    const docCheck = validateIsoCalendarDate(data.documentDate, "Document Date");
+    if (!docCheck.ok) throw new Error(docCheck.error);
+    documentDateStr = docCheck.value;
+  }
+
+  let validityDateStr: string;
+  if (data.validityDate !== undefined && data.validityDate !== "") {
+    const valCheck = validateIsoCalendarDate(data.validityDate, "Validity Date");
+    if (!valCheck.ok) throw new Error(valCheck.error);
+    validityDateStr = valCheck.value;
+  } else if (data.validityDays !== undefined) {
+    validityDateStr = addDaysToIsoDate(documentDateStr, data.validityDays);
+  } else {
+    validityDateStr = toIsoDateSlice(current.validityDate) || addDaysToIsoDate(documentDateStr, 30);
+  }
+  if (validityDateStr < documentDateStr) {
+    throw new Error("Validity Date cannot precede Document Date.");
+  }
 
   // 7. Status transition: revert to DRAFT if was SUBMITTED/EXPIRED/REJECTED
   const newStatus: QuotationRecord["status"] =
@@ -1059,7 +1101,8 @@ export async function updateQuotation(data: {
         year                   = ${nextYear},
         doc_type               = COALESCE(${data.docType ?? null}, doc_type),
         client_rfq_number      = ${data.clientRfqNumber?.trim() || null},
-        validity_date          = ${validityDateStr},
+        document_date          = ${documentDateStr}::date,
+        validity_date          = ${validityDateStr}::date,
         status                 = ${newStatus},
         default_commission_percent = ${defaultCommission},
         subtotal               = ${subtotal},
@@ -1103,7 +1146,8 @@ export async function updateQuotation(data: {
         year               = ${nextYear},
         doc_type           = COALESCE(${data.docType ?? null}, doc_type),
         client_rfq_number  = ${data.clientRfqNumber?.trim() || null},
-        validity_date      = ${validityDateStr},
+        document_date      = ${documentDateStr}::date,
+        validity_date      = ${validityDateStr}::date,
         status             = ${newStatus},
         subtotal           = ${subtotal},
         vat_rate           = ${vatRate},
@@ -1247,6 +1291,69 @@ export async function updateQuotation(data: {
 
   const updated = await getQuotationById(data.quotationId);
   return updated!;
+}
+
+export async function updateQuotationDates(data: {
+  quotationId: string;
+  documentDate: string;
+  validityDate: string;
+  expectedUpdatedAt?: string;
+  userId: string;
+}): Promise<{
+  quotation: QuotationRecord;
+  previousDocumentDate: string;
+  previousValidityDate: string;
+}> {
+  const docCheck = validateIsoCalendarDate(data.documentDate, "Document Date");
+  if (!docCheck.ok) throw new Error(docCheck.error);
+  const valCheck = validateIsoCalendarDate(data.validityDate, "Validity Date");
+  if (!valCheck.ok) throw new Error(valCheck.error);
+  if (valCheck.value < docCheck.value) {
+    throw new Error("Validity Date cannot precede Document Date.");
+  }
+
+  const current = await getQuotationById(data.quotationId);
+  if (!current) throw new Error("Quotation not found.");
+
+  if (current.status === "CANCELLED") {
+    throw new Error("Cancelled quotations cannot have their dates modified.");
+  }
+
+  if (data.expectedUpdatedAt && current.updatedAt) {
+    const expectedTime = new Date(data.expectedUpdatedAt).getTime();
+    const currentTime = new Date(current.updatedAt).getTime();
+    if (
+      !isNaN(expectedTime) &&
+      !isNaN(currentTime) &&
+      Math.abs(currentTime - expectedTime) > 1000
+    ) {
+      throw new Error(
+        "This quotation was modified by another user. Please reload the page.",
+      );
+    }
+  }
+
+  const previousDocumentDate = toIsoDateSlice(current.documentDate);
+  const previousValidityDate = toIsoDateSlice(current.validityDate);
+
+  await sql`
+    UPDATE quotations
+    SET
+      document_date = ${docCheck.value}::date,
+      validity_date = ${valCheck.value}::date,
+      updated_by    = ${data.userId},
+      updated_at    = NOW()
+    WHERE id = ${data.quotationId}
+  `;
+
+  const updated = await getQuotationById(data.quotationId);
+  if (!updated) throw new Error("Quotation not found after update.");
+
+  return {
+    quotation: updated,
+    previousDocumentDate,
+    previousValidityDate,
+  };
 }
 
 // ── Validated Quotation Revision Workflow ───────────────────────────────────

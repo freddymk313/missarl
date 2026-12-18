@@ -6,10 +6,15 @@ import {
   createInvoiceFromOrder,
   cancelInvoice,
   updateInvoiceNormalizedNumber,
+  updateInvoiceDates,
 } from "@/lib/db/invoices";
+import { logAudit } from "@/lib/db/audit";
+import { validateIsoCalendarDate } from "@/lib/date-utils";
 
 export async function createInvoiceAction(payload: {
   orderId: string;
+  issueDate?: string;
+  dueDate?: string;
   dueDays?: number;
   notes?: string;
 }) {
@@ -79,6 +84,67 @@ export async function updateInvoiceNormalizedNumberAction(
     return { success: true, invoice: updated };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur de mise à jour.";
+    return { success: false, error: message };
+  }
+}
+
+export async function updateInvoiceDatesAction(payload: {
+  invoiceId: string;
+  issueDate: string;
+  dueDate: string;
+  reason?: string;
+  expectedUpdatedAt?: string;
+}) {
+  const session = await requireSession(["SUPER_ADMIN", "ADMIN"]);
+
+  if (!payload.invoiceId) {
+    return { success: false, error: "Invoice ID is missing." };
+  }
+
+  const issCheck = validateIsoCalendarDate(payload.issueDate, "Issue Date");
+  if (!issCheck.ok) return { success: false, error: issCheck.error };
+
+  const dueCheck = validateIsoCalendarDate(payload.dueDate, "Due Date");
+  if (!dueCheck.ok) return { success: false, error: dueCheck.error };
+
+  if (dueCheck.value < issCheck.value) {
+    return {
+      success: false,
+      error: "Due Date cannot precede Issue Date.",
+    };
+  }
+
+  try {
+    const result = await updateInvoiceDates({
+      invoiceId: payload.invoiceId,
+      issueDate: issCheck.value,
+      dueDate: dueCheck.value,
+      expectedUpdatedAt: payload.expectedUpdatedAt,
+      userId: session.id,
+    });
+
+    await logAudit({
+      userId: session.id,
+      action: "INVOICE_DATES_UPDATED",
+      entityType: "INVOICE",
+      entityId: payload.invoiceId,
+      details: {
+        invoiceNumber: result.invoice.invoiceNumber,
+        previousIssueDate: result.previousIssueDate,
+        previousDueDate: result.previousDueDate,
+        newIssueDate: issCheck.value,
+        newDueDate: dueCheck.value,
+        reason: payload.reason?.trim() || null,
+      },
+    });
+
+    revalidatePath("/dashboard/invoices");
+    revalidatePath("/dashboard/statements");
+    revalidatePath(`/dashboard/clients/${result.invoice.clientId}`);
+    return { success: true, invoice: result.invoice };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "Failed to update invoice dates.";
     return { success: false, error: message };
   }
 }
